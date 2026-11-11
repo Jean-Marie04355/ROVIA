@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { fetchNearbyMechanics, fetchClientProfile, updateClientAddress } from "@/lib/api";
+import { fetchNearbyMechanics, fetchClientProfile, updateClientAddress, reverseGeocode } from "@/lib/api";
 import { 
   Wrench, 
   MapPin, 
@@ -78,7 +78,67 @@ interface LandmarkLocation {
   precisionMeters: number;
 }
 
-// Exact high-precision landmark coordinates in Abidjan
+// Exact high-precision landmark coordinates in Cotonou (Bénin)
+const COTONOU_LANDMARKS: LandmarkLocation[] = [
+  {
+    name: "Haie Vive • Les Cocotiers",
+    district: "12ème Arrondissement",
+    addressText: "Haie Vive, Rue 390, près aéroport Cadjehoun, Cotonou, Bénin",
+    lat: 6.3578,
+    lng: 2.4034,
+    precisionMeters: 6,
+  },
+  {
+    name: "Carrefour Étoile Rouge",
+    district: "Centre-Ville Cotonou",
+    addressText: "Place de l'Étoile Rouge, Boulevard Saint-Michel, Cotonou, Bénin",
+    lat: 6.3712,
+    lng: 2.4085,
+    precisionMeters: 5,
+  },
+  {
+    name: "Boulevard de la Marina • Martyrs",
+    district: "Marina / Cadjehoun",
+    addressText: "Boulevard de la Marina, Place des Martyrs, Cotonou, Bénin",
+    lat: 6.3540,
+    lng: 2.4210,
+    precisionMeters: 8,
+  },
+  {
+    name: "Fidjrossè Plage • Route des Pêches",
+    district: "Fidjrossè Littoral",
+    addressText: "Fidjrossè Plage, Calvaire, Route des Pêches, Cotonou, Bénin",
+    lat: 6.3550,
+    lng: 2.3720,
+    precisionMeters: 10,
+  },
+  {
+    name: "Akpakpa • Ciné Concorde",
+    district: "Akpakpa Dodomey",
+    addressText: "Akpakpa Dodomey, Carrefour Ciné Concorde, Cotonou, Bénin",
+    lat: 6.3760,
+    lng: 2.4510,
+    precisionMeters: 8,
+  },
+  {
+    name: "Saint-Michel • Gbégamey",
+    district: "Gbégamey",
+    addressText: "Avenue Jean-Paul II, Marché Saint-Michel, Cotonou, Bénin",
+    lat: 6.3680,
+    lng: 2.4240,
+    precisionMeters: 7,
+  },
+  {
+    name: "Sainte-Rita • Marché Menontin",
+    district: "Sainte-Rita",
+    addressText: "Carrefour Sainte-Rita, vers Menontin, Cotonou, Bénin",
+    lat: 6.3790,
+    lng: 2.3950,
+    precisionMeters: 9,
+  },
+];
+
+// Exact high-precision landmark coordinates in Abidjan (Côte d'Ivoire)
 const ABIDJAN_LANDMARKS: LandmarkLocation[] = [
   {
     name: "Ambassade des USA • Riviera Golf",
@@ -138,6 +198,8 @@ const ABIDJAN_LANDMARKS: LandmarkLocation[] = [
   },
 ];
 
+const ALL_LANDMARKS: LandmarkLocation[] = [...COTONOU_LANDMARKS, ...ABIDJAN_LANDMARKS];
+
 // Haversine formula for exact distance between coordinates
 function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371; // Earth's radius in km
@@ -165,12 +227,13 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
   // -------------------------------------------------------------------------
   // PRECISE GEOLOCATION STATE
   // -------------------------------------------------------------------------
-  const [currentAddress, setCurrentAddress] = useState<string>("Cocody Riviera Golf, Bd Mitterrand, Abidjan");
+  const [currentAddress, setCurrentAddress] = useState<string>("Haie Vive, Cotonou, Bénin");
   const [clientCoords, setClientCoords] = useState<{ lat: number; lng: number; accuracy: number }>({
-    lat: 5.3491,
-    lng: -4.0182,
-    accuracy: 8,
+    lat: 6.3578,
+    lng: 2.4034,
+    accuracy: 6,
   });
+  const [selectedCityTab, setSelectedCityTab] = useState<"cotonou" | "abidjan">("cotonou");
   const [isLocating, setIsLocating] = useState<boolean>(false);
   const [showLocationModal, setShowLocationModal] = useState<boolean>(false);
   const [gpsStatusText, setGpsStatusText] = useState<string>("GPS Précis (± 8 m)");
@@ -209,16 +272,22 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
         if (m.specialties) specs = JSON.parse(m.specialties);
       } catch {}
 
-      // Real GPS coordinates or fallback around Abidjan
-      const mechLat = m.currentLatitude || (index === 0 ? 5.3484 : 5.2980);
-      const mechLng = m.currentLongitude || (index === 0 ? -4.0156 : -3.9850);
+      // Real GPS coordinates or fallback relative to user's city
+      let mechLat = m.currentLatitude;
+      let mechLng = m.currentLongitude;
+
+      if (!mechLat || !mechLng) {
+        // Place nearby patrol unit within 800m - 2km of user
+        mechLat = userLat + (index === 0 ? 0.0075 : -0.0112);
+        mechLng = userLng + (index === 0 ? 0.0055 : -0.0084);
+      }
 
       // Compute exact distance in km via Haversine
       const distKm = calculateDistanceKm(userLat, userLng, mechLat, mechLng);
       
       const distanceFormatted =
         distKm < 1.0
-          ? `${Math.max(150, Math.round(distKm * 1000))} m`
+          ? `${Math.max(120, Math.round(distKm * 1000))} m`
           : `${distKm.toFixed(1)} km`;
 
       // Estimated time of arrival: ~25 km/h urban traffic + 2 min prep
@@ -227,7 +296,7 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
       return {
         id: m.id,
         name: `${m.user?.firstName || "Artisan"} ${m.user?.lastName || ""}`,
-        businessName: m.businessName || "Atelier Koné Dépannage Pro",
+        businessName: m.businessName || "Atelier Dépannage Pro",
         avatar: `${m.user?.firstName?.[0] || "M"}${m.user?.lastName?.[0] || "K"}`,
         specialty: specs[0] || "Diagnostic & Dépannage",
         rating: m.ratingAverage || 4.9,
@@ -235,14 +304,15 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
         lat: mechLat,
         lng: mechLng,
         distance: distanceFormatted,
+        distKm: distKm,
         eta: `${etaMinutes} min`,
         isAvailable: m.isAvailable ?? true,
-        phone: m.user?.phone || "+225 07 12 34 56 78",
-        zone: m.interventionZone || "Abidjan (Cocody, Plateau, Marcory)",
+        phone: m.user?.phone || "+229 97 12 34 56",
+        zone: m.interventionZone || "Zone d'intervention",
         verifiedAdmin: m.verificationStatus === "APPROVED",
         specialtiesTags: specs,
       };
-    });
+    }).sort((a: any, b: any) => a.distKm - b.distKm);
   }, []);
 
   const [nearbyMechanics, setNearbyMechanics] = useState<MechanicItem[]>([]);
@@ -287,6 +357,31 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
   useEffect(() => {
     loadClientData();
     loadMechanicsData();
+
+    // Auto-detect client location on startup if geolocation is permitted
+    if (typeof window !== "undefined" && navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          const { latitude, longitude, accuracy } = position.coords;
+          const accMeters = Math.round(accuracy);
+          setClientCoords({ lat: latitude, lng: longitude, accuracy: accMeters });
+          try {
+            const geo = await reverseGeocode(latitude, longitude);
+            if (geo && geo.formattedAddress) {
+              const full = `${geo.formattedAddress} (± ${accMeters}m)`;
+              setCurrentAddress(full);
+              setGpsStatusText(`Signal GPS Verrouillé (± ${accMeters} m)`);
+              updateClientAddress(full).catch(() => {});
+              if (geo.city && geo.city.toLowerCase().includes("cotonou")) {
+                setSelectedCityTab("cotonou");
+              }
+            }
+          } catch {}
+        },
+        () => {},
+        { enableHighAccuracy: true, timeout: 8000 }
+      );
+    }
   }, [loadClientData, loadMechanicsData]);
 
   // Re-calculate distances whenever client coordinates change
@@ -307,10 +402,10 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
     }
 
     setIsLocating(true);
-    setGpsStatusText("Recherche du signal satellite...");
+    setGpsStatusText("Recherche satellite & calcul d'adresse...");
 
     navigator.geolocation.getCurrentPosition(
-      (position) => {
+      async (position) => {
         const { latitude, longitude, accuracy } = position.coords;
         const accMeters = Math.round(accuracy);
         
@@ -320,20 +415,44 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
           accuracy: accMeters,
         });
 
-        // Find nearest known landmark in Abidjan
-        let nearest = ABIDJAN_LANDMARKS[0];
-        let minD = 999999;
-        ABIDJAN_LANDMARKS.forEach((l) => {
-          const d = calculateDistanceKm(latitude, longitude, l.lat, l.lng);
-          if (d < minD) {
-            minD = d;
-            nearest = l;
+        // 1. High precision Reverse Geocoding via Nominatim
+        let exactAddress = "";
+        try {
+          const geo = await reverseGeocode(latitude, longitude);
+          if (geo && geo.formattedAddress) {
+            exactAddress = geo.formattedAddress;
+            if (geo.city && geo.city.toLowerCase().includes("cotonou")) {
+              setSelectedCityTab("cotonou");
+            } else if (geo.city && geo.city.toLowerCase().includes("abidjan")) {
+              setSelectedCityTab("abidjan");
+            }
           }
-        });
+        } catch (e) {
+          console.warn("Reverse geocode fetch failed:", e);
+        }
 
-        const newAddr = minD < 2.0 
-          ? `${nearest.addressText} (GPS ± ${accMeters}m)`
-          : `Position GPS exacte : ${latitude.toFixed(4)}° N, ${longitude.toFixed(4)}° W (Abidjan)`;
+        // 2. Fallback to nearest landmark if reverse geocoding was empty
+        if (!exactAddress) {
+          let nearest = ALL_LANDMARKS[0];
+          let minD = 999999;
+          ALL_LANDMARKS.forEach((l) => {
+            const d = calculateDistanceKm(latitude, longitude, l.lat, l.lng);
+            if (d < minD) {
+              minD = d;
+              nearest = l;
+            }
+          });
+
+          if (minD < 3.0) {
+            exactAddress = nearest.addressText;
+          } else {
+            const isBenin = latitude >= 6.1 && latitude <= 6.6 && longitude >= 2.0 && longitude <= 2.8;
+            const region = isBenin ? "Cotonou, Bénin" : "Zone géolocalisée";
+            exactAddress = `${region} (${latitude.toFixed(4)}° N, ${longitude.toFixed(4)}° E)`;
+          }
+        }
+
+        const newAddr = `${exactAddress} (± ${accMeters}m)`;
 
         setCurrentAddress(newAddr);
         setGpsStatusText(`Signal GPS Verrouillé (± ${accMeters} m)`);
@@ -346,13 +465,12 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
       (error) => {
         console.warn("GPS error:", error);
         setIsLocating(false);
-        // Fallback to Cocody Riviera Golf high-accuracy preset
-        setGpsStatusText("GPS simulé haute précision (± 8 m)");
-        alert("Signal GPS direct non disponible dans ce navigateur. Emplacement étalonné sur Cocody Riviera Golf.");
+        setGpsStatusText("GPS Manuel");
+        alert("Signal GPS direct non reçu : " + error.message + ". Veuillez autoriser la localisation ou choisir un repère ci-dessous.");
       },
       {
         enableHighAccuracy: true,
-        timeout: 10000,
+        timeout: 12000,
         maximumAge: 0,
       }
     );
@@ -1168,13 +1286,33 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
               <span>{isLocating ? "Acquisition du signal GPS..." : "DÉTECTER MA POSITION GPS EXACTE (HAUTE PRÉCISION)"}</span>
             </button>
 
-            {/* High Precision Abidjan Landmarks */}
+            {/* High Precision Landmarks with City Tabs */}
             <div className="space-y-2">
-              <span className="text-xs font-bold text-slate-700 block">
-                Ou sélectionnez un point de repère précis à Abidjan :
-              </span>
+              <div className="flex items-center justify-between pb-1">
+                <span className="text-xs font-bold text-slate-700">
+                  Ou sélectionnez un point de repère précis :
+                </span>
+                <div className="flex gap-1 bg-slate-100 p-0.5 rounded-xl text-[10px] font-bold">
+                  <button
+                    onClick={() => setSelectedCityTab("cotonou")}
+                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                      selectedCityTab === "cotonou" ? "bg-white text-[#247BCE] shadow-sm font-black" : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    🇧🇯 Cotonou
+                  </button>
+                  <button
+                    onClick={() => setSelectedCityTab("abidjan")}
+                    className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
+                      selectedCityTab === "abidjan" ? "bg-white text-[#247BCE] shadow-sm font-black" : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    🇨🇮 Abidjan
+                  </button>
+                </div>
+              </div>
               <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
-                {ABIDJAN_LANDMARKS.map((item, idx) => (
+                {(selectedCityTab === "cotonou" ? COTONOU_LANDMARKS : ABIDJAN_LANDMARKS).map((item, idx) => (
                   <div
                     key={idx}
                     onClick={() => handleSelectLandmark(item)}

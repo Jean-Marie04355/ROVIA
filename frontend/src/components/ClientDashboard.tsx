@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import RoviaClientHome from "@/components/RoviaClientHome";
-import { createBreakdownRequest, submitReview, fetchClientProfile } from "@/lib/api";
+import { createBreakdownRequest, submitReview, fetchClientProfile, reverseGeocode } from "@/lib/api";
 import { 
   Navigation, 
   MapPin, 
@@ -311,18 +311,29 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
             onClick={() => {
               if (typeof window !== "undefined" && navigator.geolocation) {
                 navigator.geolocation.getCurrentPosition(
-                  (pos) => {
-                    setExactCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-                    setPickupAddress(`Position GPS précise : ${pos.coords.latitude.toFixed(4)}° N, ${pos.coords.longitude.toFixed(4)}° W (Abidjan)`);
+                  async (pos) => {
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    setExactCoords({ lat, lng });
+                    try {
+                      const geo = await reverseGeocode(lat, lng);
+                      if (geo && geo.formattedAddress) {
+                        setPickupAddress(geo.formattedAddress);
+                        return;
+                      }
+                    } catch {}
+                    const isBenin = lat >= 6.1 && lat <= 6.6 && lng >= 2.0 && lng <= 2.8;
+                    const loc = isBenin ? "Cotonou, Bénin" : "Zone géolocalisée";
+                    setPickupAddress(`${loc} (GPS: ${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E)`);
                   },
                   () => {
-                    setPickupAddress("Cocody Riviera Golf, Bd Mitterrand, face Ambassade des USA");
-                    setExactCoords({ lat: 5.3491, lng: -4.0182 });
+                    setPickupAddress("Haie Vive, Cotonou, Bénin");
+                    setExactCoords({ lat: 6.3578, lng: 2.4034 });
                   },
                   { enableHighAccuracy: true, timeout: 8000 }
                 );
               } else {
-                setPickupAddress("Cocody Riviera Golf, Bd Mitterrand, face Ambassade des USA");
+                setPickupAddress("Haie Vive, Cotonou, Bénin");
               }
             }}
             title="Localiser mon véhicule par GPS haute précision"

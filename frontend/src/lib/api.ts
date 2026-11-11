@@ -189,3 +189,25 @@ export async function updateClientAddress(address: string, phone?: string) {
     return null;
   }
 }
+
+export async function reverseGeocode(lat: number, lng: number): Promise<{
+  formattedAddress: string;
+  city: string;
+  country: string;
+  quartier?: string;
+  road?: string;
+} | null> {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/geocode/reverse?lat=${lat}&lng=${lng}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.success ? json.data : null;
+  } catch (error) {
+    console.warn("reverseGeocode error:", error);
+    return null;
+  }
+}
+
