@@ -1,0 +1,28 @@
+{
+  "name": "rovia",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Projet ROVIA - Monorepo Frontend et Backend Next.js avec SQLite",
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=frontend & npm run dev --workspace=backend",
+    "dev:frontend": "npm run dev --workspace=frontend",
+    "dev:backend": "npm run dev --workspace=backend",
+    "build:frontend": "npm run build --workspace=frontend",
+    "build:backend": "npm run build --workspace=backend",
+    "prisma:generate": "npm run prisma:generate --workspace=backend",
+    "prisma:migrate": "npm run prisma:migrate --workspace=backend"
+  },
+  "keywords": [
+    "nextjs",
+    "sqlite",
+    "prisma",
+    "rovia",
+    "monorepo"
+  ],
+  "author": "Jean-Marie04355",
+  "license": "MIT"
+}
