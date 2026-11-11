@@ -549,6 +549,26 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
         </div>
 
         <div className="space-y-3">
+          {nearbyMechanics.length === 0 && !isLoadingMechanics && (
+            <div className="p-8 bg-white rounded-3xl border border-slate-200 text-center space-y-3">
+              <div className="w-14 h-14 rounded-2xl bg-blue-50 text-[#247BCE] flex items-center justify-center mx-auto">
+                <Navigation className="w-7 h-7" />
+              </div>
+              <div>
+                <h4 className="text-sm font-black text-slate-800">Chargement des mécaniciens...</h4>
+                <p className="text-xs text-slate-500 max-w-xs mx-auto mt-1">
+                  Vérifiez que le serveur backend est actif sur le port 3001. Les mécaniciens agréés s'afficheront automatiquement.
+                </p>
+              </div>
+              <button
+                onClick={loadMechanicsData}
+                className="py-2 px-4 bg-blue-50 text-[#247BCE] text-xs font-bold rounded-xl border border-blue-200 hover:bg-blue-100 transition cursor-pointer flex items-center gap-1.5 mx-auto"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Rafraîchir</span>
+              </button>
+            </div>
+          )}
           {nearbyMechanics.map((mech) => (
             <div
               key={mech.id}
@@ -1225,7 +1245,7 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
           </div>
         </div>
       ) : (
-        <div className="flex-1 max-w-7xl mx-auto w-full px-4 lg:px-8 py-6">
+        <div className="flex-1 max-w-7xl mx-auto w-full px-4 lg:px-8 py-6 pb-24 lg:pb-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             
             {/* LEFT 6 COLS: CORE CLIENT EXPERIENCE */}
@@ -1394,6 +1414,80 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
           </div>
         </div>
       )}
+
+      {/* =========================================================================
+          BOTTOM NAV MOBILE FIXE — visible uniquement sur mobile (< lg)
+          ========================================================================= */}
+      <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200/90 py-2 px-4 flex items-center justify-around shadow-[0_-4px_24px_rgba(0,0,0,0.08)]">
+        {/* Accueil */}
+        <button
+          onClick={() => setActiveTab("home")}
+          className={`flex flex-col items-center gap-0.5 min-w-[48px] py-1 cursor-pointer transition ${
+            activeTab === "home" ? "text-[#247BCE]" : "text-slate-400 hover:text-slate-600"
+          }`}
+        >
+          <div className={activeTab === "home" ? "relative" : ""}>
+            <HomeIcon className="w-5 h-5" />
+            {activeTab === "home" && (
+              <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 bg-[#247BCE] rounded-full" />
+            )}
+          </div>
+          <span className="text-[9px] font-bold">Accueil</span>
+        </button>
+
+        {/* Demandes */}
+        <button
+          onClick={() => setActiveTab("requests")}
+          className={`relative flex flex-col items-center gap-0.5 min-w-[48px] py-1 cursor-pointer transition ${
+            activeTab === "requests" ? "text-[#247BCE]" : "text-slate-400 hover:text-slate-600"
+          }`}
+        >
+          <ClipboardList className="w-5 h-5" />
+          {pastInterventions.length > 0 && (
+            <span className="absolute top-0 right-0 w-4 h-4 bg-[#F28A38] text-white text-[8px] font-black rounded-full flex items-center justify-center">
+              {pastInterventions.length > 9 ? "9+" : pastInterventions.length}
+            </span>
+          )}
+          <span className="text-[9px] font-bold">Demandes</span>
+        </button>
+
+        {/* CTA Central Dépannage */}
+        <button
+          onClick={() => onStartRequest(selectedVehicleType, selectedVehicle, {
+            lat: clientCoords.lat,
+            lng: clientCoords.lng,
+            address: currentAddress
+          })}
+          className="flex flex-col items-center -mt-6 cursor-pointer"
+        >
+          <div className="w-14 h-14 rounded-full bg-gradient-to-tr from-[#F28A38] to-[#FF9B4E] text-white flex items-center justify-center shadow-lg shadow-[#F28A38]/40 border-[3px] border-white active:scale-95 transition">
+            <Wrench className="w-6 h-6" />
+          </div>
+          <span className="text-[9px] font-bold text-[#F28A38] mt-1">Urgence</span>
+        </button>
+
+        {/* Messages */}
+        <button
+          onClick={() => setActiveTab("messages")}
+          className={`flex flex-col items-center gap-0.5 min-w-[48px] py-1 cursor-pointer transition ${
+            activeTab === "messages" ? "text-[#247BCE]" : "text-slate-400 hover:text-slate-600"
+          }`}
+        >
+          <MessageSquare className="w-5 h-5" />
+          <span className="text-[9px] font-bold">Messages</span>
+        </button>
+
+        {/* Profil */}
+        <button
+          onClick={() => setActiveTab("profile")}
+          className={`flex flex-col items-center gap-0.5 min-w-[48px] py-1 cursor-pointer transition ${
+            activeTab === "profile" ? "text-[#247BCE]" : "text-slate-400 hover:text-slate-600"
+          }`}
+        >
+          <User className="w-5 h-5" />
+          <span className="text-[9px] font-bold">Profil</span>
+        </button>
+      </nav>
 
     </div>
   );
