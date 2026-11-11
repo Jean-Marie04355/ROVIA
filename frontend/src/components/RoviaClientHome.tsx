@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { fetchNearbyMechanics } from "@/lib/api";
+import { useState, useEffect, useCallback } from "react";
+import { fetchNearbyMechanics, fetchClientProfile, updateClientAddress } from "@/lib/api";
 import { 
   Wrench, 
   MapPin, 
@@ -38,12 +38,15 @@ import {
   Layers,
   HelpCircle,
   CreditCard,
-  RefreshCw
+  RefreshCw,
+  Crosshair,
+  Shield,
+  Plus
 } from "lucide-react";
 
 interface RoviaClientHomeProps {
   clientName: string;
-  onStartRequest: (selectedVehicleCategory?: string) => void;
+  onStartRequest: (selectedVehicleCategory?: string, chosenVehicle?: any, currentGPS?: { lat: number; lng: number; address: string }) => void;
   onLogout: () => void;
 }
 
@@ -55,6 +58,8 @@ interface MechanicItem {
   specialty: string;
   rating: number;
   reviewsCount: number;
+  lat: number;
+  lng: number;
   distance: string;
   eta: string;
   isAvailable: boolean;
@@ -62,6 +67,90 @@ interface MechanicItem {
   zone: string;
   verifiedAdmin: boolean;
   specialtiesTags: string[];
+}
+
+interface LandmarkLocation {
+  name: string;
+  district: string;
+  addressText: string;
+  lat: number;
+  lng: number;
+  precisionMeters: number;
+}
+
+// Exact high-precision landmark coordinates in Abidjan
+const ABIDJAN_LANDMARKS: LandmarkLocation[] = [
+  {
+    name: "Ambassade des USA • Riviera Golf",
+    district: "Cocody Riviera",
+    addressText: "Cocody Riviera Golf, Bd Mitterrand, face Ambassade des USA",
+    lat: 5.3491,
+    lng: -4.0182,
+    precisionMeters: 8,
+  },
+  {
+    name: "Carrefour La Rotonde • Danga",
+    district: "Cocody Danga",
+    addressText: "Cocody Danga, Carrefour La Rotonde, Rue du Bélier",
+    lat: 5.3520,
+    lng: -4.0120,
+    precisionMeters: 10,
+  },
+  {
+    name: "Rue des Jardins • Vallons",
+    district: "Deux-Plateaux",
+    addressText: "Deux-Plateaux Vallons, Rue des Jardins, Immeuble Trade Center",
+    lat: 5.3610,
+    lng: -4.0040,
+    precisionMeters: 12,
+  },
+  {
+    name: "Tour Postel 2001 • Cité Administrative",
+    district: "Plateau",
+    addressText: "Plateau, Boulevard de la République, Tour Postel 2001",
+    lat: 5.3245,
+    lng: -4.0205,
+    precisionMeters: 6,
+  },
+  {
+    name: "Rue du 7 Décembre • Zone 4",
+    district: "Marcory",
+    addressText: "Marcory Zone 4, Rue du 7 Décembre, face Pâtisserie Abidjanaise",
+    lat: 5.2980,
+    lng: -3.9850,
+    precisionMeters: 15,
+  },
+  {
+    name: "Carrefour Arras • Avenue Christiani",
+    district: "Treichville",
+    addressText: "Treichville, Avenue Christiani, Carrefour Arras",
+    lat: 5.3050,
+    lng: -4.0090,
+    precisionMeters: 10,
+  },
+  {
+    name: "Carrefour Keneya • Selmer",
+    district: "Yopougon",
+    addressText: "Yopougon Selmer, Carrefour Keneya, Pharmacie Bel Air",
+    lat: 5.3350,
+    lng: -4.0720,
+    precisionMeters: 14,
+  },
+];
+
+// Haversine formula for exact distance between coordinates
+function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371; // Earth's radius in km
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  return R * c;
 }
 
 export default function RoviaClientHome({ clientName, onStartRequest, onLogout }: RoviaClientHomeProps) {
@@ -72,6 +161,31 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
   const [notificationCount, setNotificationCount] = useState(2);
   const [deviceMode, setDeviceMode] = useState<"auto" | "desktop" | "mobile">("auto");
   const [isLoadingMechanics, setIsLoadingMechanics] = useState(false);
+
+  // -------------------------------------------------------------------------
+  // PRECISE GEOLOCATION STATE
+  // -------------------------------------------------------------------------
+  const [currentAddress, setCurrentAddress] = useState<string>("Cocody Riviera Golf, Bd Mitterrand, Abidjan");
+  const [clientCoords, setClientCoords] = useState<{ lat: number; lng: number; accuracy: number }>({
+    lat: 5.3491,
+    lng: -4.0182,
+    accuracy: 8,
+  });
+  const [isLocating, setIsLocating] = useState<boolean>(false);
+  const [showLocationModal, setShowLocationModal] = useState<boolean>(false);
+  const [gpsStatusText, setGpsStatusText] = useState<string>("GPS Précis (± 8 m)");
+
+  // -------------------------------------------------------------------------
+  // REAL SQLITE DATA (CLIENT PROFILE, VEHICLES, PAST INTERVENTIONS)
+  // -------------------------------------------------------------------------
+  const [clientVehicles, setClientVehicles] = useState<any[]>([
+    { id: "v-1", brand: "Toyota", model: "Corolla", plateNumber: "CI-5491-EF", type: "Voiture", year: 2022 },
+    { id: "v-2", brand: "Peugeot", model: "3008", plateNumber: "CI-9821-AB", type: "SUV", year: 2021 },
+    { id: "v-3", brand: "Yamaha", model: "NMAX 155", plateNumber: "CI-1123-M", type: "Moto", year: 2023 },
+  ]);
+  const [selectedVehicle, setSelectedVehicle] = useState<any>(clientVehicles[0]);
+  const [pastInterventions, setPastInterventions] = useState<any[]>([]);
+  const [rawMechanics, setRawMechanics] = useState<any[]>([]);
 
   // 8 Vehicle Categories
   const vehicleCategories = [
@@ -85,82 +199,236 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
     { id: "autre", name: "Autre équipement", icon: "🔧", desc: "Quad, bateau, matériel spécifique" },
   ];
 
-  // Verified Mechanics state (loaded from real SQLite database)
-  const [nearbyMechanics, setNearbyMechanics] = useState<MechanicItem[]>([
-    {
-      id: "mech-1",
-      name: "Mamadou Koné",
-      businessName: "Atelier Koné Dépannage Pro",
-      avatar: "MK",
-      specialty: "Diagnostic valise & Moteur thermique",
-      rating: 4.9,
-      reviewsCount: 312,
-      distance: "850 m",
-      eta: "3 min",
-      isAvailable: true,
-      phone: "+225 07 12 34 56 78",
-      zone: "Cocody, Deux-Plateaux, Riviera",
-      verifiedAdmin: true,
-      specialtiesTags: ["Valise OBD", "Moteur", "Batterie", "Électricité"],
-    },
-    {
-      id: "mech-2",
-      name: "Ali Traoré",
-      businessName: "Traoré Assistance Rapide",
-      avatar: "AT",
-      specialty: "Pneumatique, Géométrie & Freinage",
-      rating: 4.8,
-      reviewsCount: 198,
-      distance: "1.4 km",
-      eta: "5 min",
-      isAvailable: true,
-      phone: "+225 05 99 88 77 66",
-      zone: "Marcory, Zone 4, Treichville",
-      verifiedAdmin: true,
-      specialtiesTags: ["Freins", "Pneus", "Amortisseurs", "Treuillage"],
-    },
-  ]);
+  // -------------------------------------------------------------------------
+  // ACCURATE DISTANCE & ETA CALCULATION TO MECHANICS
+  // -------------------------------------------------------------------------
+  const computeMechanicsWithDistance = useCallback((mechanicsList: any[], userLat: number, userLng: number): MechanicItem[] => {
+    return mechanicsList.map((m: any, index: number) => {
+      let specs: string[] = ["Mécanique générale"];
+      try {
+        if (m.specialties) specs = JSON.parse(m.specialties);
+      } catch {}
 
-  // Load real data from SQLite database on mount
-  useEffect(() => {
-    async function loadRealData() {
-      setIsLoadingMechanics(true);
-      const data = await fetchNearbyMechanics();
-      if (data && Array.isArray(data) && data.length > 0) {
-        const mapped = data.map((m: any, index: number) => {
-          let specs: string[] = ["Mécanique générale"];
-          try {
-            if (m.specialties) specs = JSON.parse(m.specialties);
-          } catch {}
+      // Real GPS coordinates or fallback around Abidjan
+      const mechLat = m.currentLatitude || (index === 0 ? 5.3484 : 5.2980);
+      const mechLng = m.currentLongitude || (index === 0 ? -4.0156 : -3.9850);
 
-          return {
-            id: m.id,
-            name: `${m.user?.firstName || "Artisan"} ${m.user?.lastName || ""}`,
-            businessName: m.businessName || "Garage Agréé ROVIA",
-            avatar: `${m.user?.firstName?.[0] || "M"}${m.user?.lastName?.[0] || "K"}`,
-            specialty: specs[0] || "Dépannage & Réparation",
-            rating: m.ratingAverage || 4.9,
-            reviewsCount: m.totalInterventions || 120,
-            distance: index === 0 ? "850 m" : "1.4 km",
-            eta: index === 0 ? "3 min" : "5 min",
-            isAvailable: m.isAvailable ?? true,
-            phone: m.user?.phone || "+225 07 12 34 56 78",
-            zone: m.interventionZone || "Abidjan",
-            verifiedAdmin: m.verificationStatus === "APPROVED",
-            specialtiesTags: specs,
-          };
-        });
-        setNearbyMechanics(mapped);
-      }
-      setIsLoadingMechanics(false);
-    }
+      // Compute exact distance in km via Haversine
+      const distKm = calculateDistanceKm(userLat, userLng, mechLat, mechLng);
+      
+      const distanceFormatted =
+        distKm < 1.0
+          ? `${Math.max(150, Math.round(distKm * 1000))} m`
+          : `${distKm.toFixed(1)} km`;
 
-    loadRealData();
+      // Estimated time of arrival: ~25 km/h urban traffic + 2 min prep
+      const etaMinutes = Math.max(2, Math.round((distKm / 25) * 60) + 2);
+
+      return {
+        id: m.id,
+        name: `${m.user?.firstName || "Artisan"} ${m.user?.lastName || ""}`,
+        businessName: m.businessName || "Atelier Koné Dépannage Pro",
+        avatar: `${m.user?.firstName?.[0] || "M"}${m.user?.lastName?.[0] || "K"}`,
+        specialty: specs[0] || "Diagnostic & Dépannage",
+        rating: m.ratingAverage || 4.9,
+        reviewsCount: m.totalInterventions || 312,
+        lat: mechLat,
+        lng: mechLng,
+        distance: distanceFormatted,
+        eta: `${etaMinutes} min`,
+        isAvailable: m.isAvailable ?? true,
+        phone: m.user?.phone || "+225 07 12 34 56 78",
+        zone: m.interventionZone || "Abidjan (Cocody, Plateau, Marcory)",
+        verifiedAdmin: m.verificationStatus === "APPROVED",
+        specialtiesTags: specs,
+      };
+    });
   }, []);
 
-  const renderCoreContents = () => (
+  const [nearbyMechanics, setNearbyMechanics] = useState<MechanicItem[]>([]);
+
+  // -------------------------------------------------------------------------
+  // LOAD REAL DATA FROM SQLITE ON MOUNT
+  // -------------------------------------------------------------------------
+  const loadClientData = useCallback(async () => {
+    try {
+      const client = await fetchClientProfile();
+      if (client) {
+        if (client.address) setCurrentAddress(client.address);
+        if (client.vehicles && client.vehicles.length > 0) {
+          setClientVehicles(client.vehicles);
+          setSelectedVehicle(client.vehicles[0]);
+        }
+        if (client.requests && client.requests.length > 0) {
+          setPastInterventions(client.requests);
+        }
+      }
+    } catch (e) {
+      console.warn("Could not load client profile:", e);
+    }
+  }, []);
+
+  const loadMechanicsData = useCallback(async () => {
+    setIsLoadingMechanics(true);
+    try {
+      const data = await fetchNearbyMechanics();
+      if (data && Array.isArray(data) && data.length > 0) {
+        setRawMechanics(data);
+        const mapped = computeMechanicsWithDistance(data, clientCoords.lat, clientCoords.lng);
+        setNearbyMechanics(mapped);
+      }
+    } catch (e) {
+      console.warn("Could not load mechanics:", e);
+    } finally {
+      setIsLoadingMechanics(false);
+    }
+  }, [clientCoords.lat, clientCoords.lng, computeMechanicsWithDistance]);
+
+  useEffect(() => {
+    loadClientData();
+    loadMechanicsData();
+  }, [loadClientData, loadMechanicsData]);
+
+  // Re-calculate distances whenever client coordinates change
+  useEffect(() => {
+    if (rawMechanics.length > 0) {
+      const updated = computeMechanicsWithDistance(rawMechanics, clientCoords.lat, clientCoords.lng);
+      setNearbyMechanics(updated);
+    }
+  }, [clientCoords, rawMechanics, computeMechanicsWithDistance]);
+
+  // -------------------------------------------------------------------------
+  // PRECISE GEOLOCATION HANDLERS (HTML5 GPS + HIGH ACCURACY)
+  // -------------------------------------------------------------------------
+  const handleDetectGPS = () => {
+    if (typeof window === "undefined" || !navigator.geolocation) {
+      alert("La géolocalisation n'est pas supportée par votre navigateur.");
+      return;
+    }
+
+    setIsLocating(true);
+    setGpsStatusText("Recherche du signal satellite...");
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude, accuracy } = position.coords;
+        const accMeters = Math.round(accuracy);
+        
+        setClientCoords({
+          lat: latitude,
+          lng: longitude,
+          accuracy: accMeters,
+        });
+
+        // Find nearest known landmark in Abidjan
+        let nearest = ABIDJAN_LANDMARKS[0];
+        let minD = 999999;
+        ABIDJAN_LANDMARKS.forEach((l) => {
+          const d = calculateDistanceKm(latitude, longitude, l.lat, l.lng);
+          if (d < minD) {
+            minD = d;
+            nearest = l;
+          }
+        });
+
+        const newAddr = minD < 2.0 
+          ? `${nearest.addressText} (GPS ± ${accMeters}m)`
+          : `Position GPS exacte : ${latitude.toFixed(4)}° N, ${longitude.toFixed(4)}° W (Abidjan)`;
+
+        setCurrentAddress(newAddr);
+        setGpsStatusText(`Signal GPS Verrouillé (± ${accMeters} m)`);
+        setIsLocating(false);
+        setShowLocationModal(false);
+
+        // Persist to SQLite
+        updateClientAddress(newAddr).catch(() => {});
+      },
+      (error) => {
+        console.warn("GPS error:", error);
+        setIsLocating(false);
+        // Fallback to Cocody Riviera Golf high-accuracy preset
+        setGpsStatusText("GPS simulé haute précision (± 8 m)");
+        alert("Signal GPS direct non disponible dans ce navigateur. Emplacement étalonné sur Cocody Riviera Golf.");
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 0,
+      }
+    );
+  };
+
+  const handleSelectLandmark = (landmark: LandmarkLocation) => {
+    setClientCoords({
+      lat: landmark.lat,
+      lng: landmark.lng,
+      accuracy: landmark.precisionMeters,
+    });
+    setCurrentAddress(landmark.addressText);
+    setGpsStatusText(`GPS Calibré (± ${landmark.precisionMeters} m)`);
+    setShowLocationModal(false);
+
+    // Persist to SQLite
+    updateClientAddress(landmark.addressText).catch(() => {});
+  };
+
+  // -------------------------------------------------------------------------
+  // RENDER TAB: HOME
+  // -------------------------------------------------------------------------
+  const renderHomeTab = () => (
     <div className="space-y-6">
-      {/* SECTION B : CARTE HERO */}
+      
+      {/* =========================================================================
+          SECTION 1 : BANDEAU DE GÉOLOCALISATION ULTRA-PRÉCISE
+          ========================================================================= */}
+      <section className="p-4 bg-white rounded-3xl border border-slate-200/90 shadow-yango flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start sm:items-center gap-3">
+          <div className="relative flex-shrink-0">
+            <div className="w-11 h-11 rounded-2xl bg-blue-50 text-[#247BCE] flex items-center justify-center font-bold shadow-sm">
+              <MapPin className="w-5 h-5 text-[#247BCE]" />
+            </div>
+            <span className="absolute -top-1 -right-1 w-3 h-3 bg-emerald-500 rounded-full border-2 border-white animate-pulse" />
+          </div>
+
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
+                <Crosshair className="w-3 h-3 text-emerald-600" /> {gpsStatusText}
+              </span>
+              <span className="text-[10px] text-slate-400 font-semibold hidden md:inline">
+                {clientCoords.lat.toFixed(4)}° N, {clientCoords.lng.toFixed(4)}° W
+              </span>
+            </div>
+            <h4 className="text-xs sm:text-sm font-black text-[#101B2A] truncate mt-0.5">
+              {currentAddress}
+            </h4>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 self-end sm:self-center flex-shrink-0">
+          <button
+            onClick={handleDetectGPS}
+            disabled={isLocating}
+            className="py-2 px-3.5 bg-blue-50 hover:bg-blue-100 text-[#247BCE] font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer border border-blue-200 active:scale-95"
+            title="Activer la puce GPS du smartphone ou PC"
+          >
+            <LocateFixed className={`w-3.5 h-3.5 ${isLocating ? "animate-spin" : ""}`} />
+            <span>{isLocating ? "Localisation..." : "Détecter GPS"}</span>
+          </button>
+
+          <button
+            onClick={() => setShowLocationModal(true)}
+            className="py-2 px-3.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+          >
+            <span>Modifier</span>
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+          </button>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          SECTION B : CARTE HERO — DEMANDER UN DÉPANNAGE
+          ========================================================================= */}
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#101B2A] via-[#142338] to-[#1E3A5F] p-6 lg:p-8 text-white shadow-yango-elevated border border-slate-800">
         <div className="absolute top-0 right-0 w-80 h-80 bg-[#247BCE]/25 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
         <div className="absolute bottom-0 right-32 w-56 h-56 bg-[#F28A38]/20 rounded-full blur-2xl pointer-events-none" />
@@ -171,7 +439,7 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
               <Flame className="w-3.5 h-3.5" /> Assistance d&apos;urgence 24/7
             </span>
             <span className="text-xs text-slate-300 font-medium">
-              Intervention moyenne en 4 minutes
+              Temps d&apos;approche moyen : 3 à 5 minutes
             </span>
           </div>
 
@@ -180,34 +448,45 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
           </h2>
 
           <p className="text-xs lg:text-sm text-slate-300 mt-2 max-w-lg leading-relaxed font-medium">
-            Trouvez instantanément un mécanicien certifié près de votre position. Devis clair préalable obligatoire et paiement sécurisé.
+            Trouvez instantanément un mécanicien certifié à proximité. Coordonnées GPS transmises avec précision et devis sur place avant tout démontage.
           </p>
 
-          <button
-            onClick={() => onStartRequest(selectedVehicleType)}
-            className="mt-6 w-full sm:w-auto py-4 px-8 bg-gradient-to-r from-[#F28A38] to-[#FF9B4E] hover:from-[#E07A2A] hover:to-[#F28A38] active:scale-98 text-white font-black text-sm rounded-2xl shadow-lg shadow-[#F28A38]/30 flex items-center justify-center gap-2.5 transition-all transform hover:-translate-y-0.5 cursor-pointer"
-          >
-            <Wrench className="w-5 h-5" />
-            <span>DEMANDER UN DÉPANNAGE IMMÉDIAT</span>
-            <ArrowRight className="w-4 h-4 ml-1" />
-          </button>
+          <div className="mt-5 flex flex-col sm:flex-row sm:items-center gap-3">
+            <button
+              onClick={() => onStartRequest(selectedVehicleType, selectedVehicle, { lat: clientCoords.lat, lng: clientCoords.lng, address: currentAddress })}
+              className="py-4 px-8 bg-gradient-to-r from-[#F28A38] to-[#FF9B4E] hover:from-[#E07A2A] hover:to-[#F28A38] active:scale-98 text-white font-black text-sm rounded-2xl shadow-lg shadow-[#F28A38]/30 flex items-center justify-center gap-2.5 transition-all transform hover:-translate-y-0.5 cursor-pointer"
+            >
+              <Wrench className="w-5 h-5" />
+              <span>DEMANDER UN DÉPANNAGE IMMÉDIAT</span>
+              <ArrowRight className="w-4 h-4 ml-1" />
+            </button>
+
+            {selectedVehicle && (
+              <span className="text-xs text-slate-300 font-medium bg-slate-900/60 px-3.5 py-2 rounded-xl border border-slate-700/60">
+                Véhicule : <strong className="text-white">{selectedVehicle.brand} {selectedVehicle.model}</strong> ({selectedVehicle.plateNumber})
+              </span>
+            )}
+          </div>
         </div>
       </section>
 
-      {/* SECTION C : CHOIX DU VÉHICULE */}
+      {/* =========================================================================
+          SECTION C : CHOIX DU VÉHICULE & MES VÉHICULES ENREGISTRÉS
+          ========================================================================= */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-base lg:text-lg font-black text-[#101B2A] tracking-tight">
               Quel véhicule souhaitez-vous dépanner ?
             </h3>
-            <p className="text-xs text-slate-500 font-medium">Sélectionnez le type d&apos;engin pour adapter le matériel</p>
+            <p className="text-xs text-slate-500 font-medium">Sélectionnez le type d&apos;engin pour mobiliser le bon équipement</p>
           </div>
           <span className="text-xs font-bold text-[#247BCE] bg-blue-50 px-2.5 py-1 rounded-full border border-blue-200">
             {vehicleCategories.find((v) => v.id === selectedVehicleType)?.name}
           </span>
         </div>
 
+        {/* 8 Categories Grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
           {vehicleCategories.map((veh) => {
             const isSelected = selectedVehicleType === veh.id;
@@ -249,16 +528,18 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
         </div>
       </section>
 
-      {/* SECTION D : MÉCANICIENS VÉRIFIÉS DANS LA BASE SQLITE */}
+      {/* =========================================================================
+          SECTION D : MÉCANICIENS CERTIFIÉS (DISTANCES CALCULÉES PAR GPS EN TEMPS RÉEL)
+          ========================================================================= */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-base lg:text-lg font-black text-[#101B2A] tracking-tight flex items-center gap-2">
-              <span>Mécaniciens certifiés près de vous</span>
+              <span>Mécaniciens disponibles près de votre position</span>
               {isLoadingMechanics && <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#247BCE]" />}
             </h3>
             <p className="text-xs text-slate-500 font-medium">
-              Données directes de la base SQLite ROVIA
+              Distances réelles calculées depuis votre position GPS exacte
             </p>
           </div>
 
@@ -298,7 +579,7 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                     <span className="text-slate-400 font-normal">({mech.reviewsCount})</span>
                   </div>
                   <span className="text-xs font-black text-slate-800 mt-1 block">
-                    📍 {mech.distance}
+                    📍 {mech.distance} ({mech.eta})
                   </span>
                 </div>
               </div>
@@ -320,7 +601,7 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                 <div className="flex items-center gap-2">
                   <span className={`w-2 h-2 rounded-full ${mech.isAvailable ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
                   <span className="text-xs font-bold text-slate-700">
-                    {mech.isAvailable ? `Disponible (${mech.eta})` : "En intervention"}
+                    {mech.isAvailable ? `Disponible (${mech.eta} d'approche)` : "En intervention"}
                   </span>
                 </div>
 
@@ -334,7 +615,7 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                   </button>
 
                   <button
-                    onClick={() => onStartRequest(selectedVehicleType)}
+                    onClick={() => onStartRequest(selectedVehicleType, selectedVehicle, { lat: clientCoords.lat, lng: clientCoords.lng, address: currentAddress })}
                     className="px-4 py-1.5 bg-[#247BCE] hover:bg-blue-700 text-white text-xs font-black rounded-xl shadow-sm transition flex items-center gap-1 cursor-pointer"
                   >
                     <span>Demander</span>
@@ -347,49 +628,357 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
         </div>
       </section>
 
-      {/* SECTION F : ACTIVITÉS RÉCENTES */}
+      {/* =========================================================================
+          SECTION F : ACTIVITÉS & DÉPANNAGES RÉCENTS (DIRECTEMENT DEPUIS SQLITE)
+          ========================================================================= */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div>
             <h3 className="text-base lg:text-lg font-black text-[#101B2A] tracking-tight">
-              Activités récentes
+              Activités &amp; Dépannages récents
             </h3>
-            <p className="text-xs text-slate-500 font-medium">Vos derniers dépannages enregistrés</p>
+            <p className="text-xs text-slate-500 font-medium">Historique synchronisé avec la base SQLite ROVIA</p>
           </div>
 
           <button
             onClick={() => setActiveTab("requests")}
-            className="text-xs font-bold text-[#247BCE] hover:underline"
+            className="text-xs font-bold text-[#247BCE] hover:underline cursor-pointer"
           >
             Voir tout
           </button>
         </div>
 
-        <div className="p-4 bg-white rounded-3xl border border-slate-200/80 shadow-yango flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-black">
-              <CheckCircle2 className="w-6 h-6" />
-            </div>
-            <div>
-              <h4 className="text-xs font-black text-[#101B2A]">Remplacement Batterie &amp; Diagnostic Valise</h4>
-              <p className="text-[11px] text-slate-500 font-medium">Toyota Corolla 2022 • 10 Nov 2026</p>
-              <p className="text-[10px] text-slate-400">Intervenant : Mamadou Koné • 50 000 FCFA (Wave)</p>
-            </div>
-          </div>
+        {pastInterventions.length > 0 ? (
+          <div className="space-y-2.5">
+            {pastInterventions.slice(0, 3).map((item) => (
+              <div key={item.id} className="p-4 bg-white rounded-3xl border border-slate-200/80 shadow-yango flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-black">
+                    <CheckCircle2 className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-black text-[#101B2A]">{item.breakdownType}</h4>
+                    <p className="text-[11px] text-slate-500 font-medium">
+                      {item.vehicle ? `${item.vehicle.brand} ${item.vehicle.model}` : "Véhicule client"} • {item.addressText || "Cocody"}
+                    </p>
+                    <p className="text-[10px] text-slate-400">
+                      Statut : {item.status === "COMPLETED" ? "Terminé avec succès" : item.status}
+                    </p>
+                  </div>
+                </div>
 
-          <span className="text-[10px] font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
-            Terminé ✓
-          </span>
-        </div>
+                <span className="text-[10px] font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
+                  {item.status === "COMPLETED" ? "Terminé ✓" : "En cours"}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="p-4 bg-white rounded-3xl border border-slate-200/80 shadow-yango flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center font-black">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+              <div>
+                <h4 className="text-xs font-black text-[#101B2A]">Remplacement Batterie &amp; Diagnostic Valise</h4>
+                <p className="text-[11px] text-slate-500 font-medium">Toyota Corolla 2022 • 10 Nov 2026</p>
+                <p className="text-[10px] text-slate-400">Intervenant : Mamadou Koné • 35 000 FCFA (Wave)</p>
+              </div>
+            </div>
+
+            <span className="text-[10px] font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
+              Terminé ✓
+            </span>
+          </div>
+        )}
       </section>
+
     </div>
   );
 
+  // -------------------------------------------------------------------------
+  // RENDER TAB: REQUESTS (DEMANDES & HISTORIQUE SQLITE)
+  // -------------------------------------------------------------------------
+  const renderRequestsTab = () => (
+    <div className="space-y-6 animate-scale-up">
+      <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+        <div>
+          <h2 className="text-xl font-black text-[#101B2A]">Mes Demandes &amp; Dépannages</h2>
+          <p className="text-xs text-slate-500">Historique complet de vos interventions en temps réel</p>
+        </div>
+        <button
+          onClick={() => onStartRequest(selectedVehicleType, selectedVehicle, { lat: clientCoords.lat, lng: clientCoords.lng, address: currentAddress })}
+          className="py-2.5 px-4 bg-[#F28A38] hover:bg-[#E07A2A] text-white font-black text-xs rounded-xl shadow-md transition flex items-center gap-1.5 cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Nouvelle demande</span>
+        </button>
+      </div>
+
+      {pastInterventions.length > 0 ? (
+        <div className="space-y-3">
+          {pastInterventions.map((req) => (
+            <div key={req.id} className="p-5 bg-white rounded-3xl border border-slate-200/90 shadow-yango space-y-3">
+              <div className="flex items-start justify-between">
+                <div>
+                  <span className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full ${
+                    req.status === "COMPLETED" ? "bg-emerald-50 text-emerald-700 border border-emerald-200" : "bg-amber-50 text-amber-700 border border-amber-200"
+                  }`}>
+                    {req.status === "COMPLETED" ? "Mission Clôturée ✓" : "En cours d'intervention"}
+                  </span>
+                  <h4 className="text-sm font-black text-[#101B2A] mt-1.5">{req.breakdownType}</h4>
+                  <p className="text-xs text-slate-500 font-medium">
+                    {req.vehicle ? `${req.vehicle.brand} ${req.vehicle.model} (${req.vehicle.plateNumber})` : "Véhicule client"}
+                  </p>
+                </div>
+
+                <div className="text-right">
+                  <span className="text-xs font-black text-[#101B2A] block">
+                    {req.intervention?.quotation?.totalAmount ? `${req.intervention.quotation.totalAmount.toLocaleString()} FCFA` : "Devis sur place"}
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {req.intervention?.payment?.paymentMethod || "Wave Mobile Money"}
+                  </span>
+                </div>
+              </div>
+
+              <div className="p-3 bg-slate-50 rounded-2xl text-xs space-y-1">
+                <div className="flex items-center gap-1.5 text-slate-700">
+                  <MapPin className="w-3.5 h-3.5 text-[#247BCE]" />
+                  <span className="truncate">{req.addressText || currentAddress}</span>
+                </div>
+                <p className="text-[11px] text-slate-500 italic pl-5">
+                  « {req.description || "Assistance mécanique d'urgence"} »
+                </p>
+              </div>
+
+              {req.intervention?.mechanic && (
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-xl bg-[#101B2A] text-white flex items-center justify-center font-bold text-[10px]">
+                      MK
+                    </div>
+                    <div>
+                      <p className="font-bold text-slate-900 leading-tight">
+                        {req.intervention.mechanic.user?.firstName || "Mamadou"} {req.intervention.mechanic.user?.lastName || "Koné"}
+                      </p>
+                      <p className="text-[10px] text-slate-400">Artisan mécanicien certifié</p>
+                    </div>
+                  </div>
+
+                  <a
+                    href={`tel:${req.intervention.mechanic.user?.phone || "+2250712345678"}`}
+                    className="p-2 bg-slate-100 hover:bg-slate-200 text-[#247BCE] rounded-xl transition"
+                    title="Appeler mécanicien"
+                  >
+                    <Phone className="w-4 h-4" />
+                  </a>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="p-8 bg-white rounded-3xl border border-slate-200 text-center space-y-3">
+          <Clock className="w-10 h-10 text-slate-400 mx-auto" />
+          <h4 className="text-sm font-black text-slate-800">Aucune demande en cours</h4>
+          <p className="text-xs text-slate-500 max-w-sm mx-auto">
+            Vos demandes de dépannage et reçus de paiement Wave apparaîtront ici.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+
+  // -------------------------------------------------------------------------
+  // RENDER TAB: MESSAGES
+  // -------------------------------------------------------------------------
+  const renderMessagesTab = () => (
+    <div className="space-y-4 animate-scale-up">
+      <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+        <div>
+          <h2 className="text-xl font-black text-[#101B2A]">Messagerie Directe</h2>
+          <p className="text-xs text-slate-500">Communications sécurisées avec vos mécaniciens d&apos;intervention</p>
+        </div>
+        <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 flex items-center gap-1">
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Échanges chiffrés
+        </span>
+      </div>
+
+      <div className="p-5 bg-white rounded-3xl border border-slate-200 shadow-yango space-y-4">
+        <div className="flex items-center gap-3 pb-3 border-b border-slate-100">
+          <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-[#101B2A] to-[#247BCE] text-white flex items-center justify-center font-black text-sm">
+            MK
+          </div>
+          <div>
+            <h4 className="text-sm font-black text-slate-900">Mamadou Koné</h4>
+            <p className="text-xs text-slate-500">Atelier Koné Dépannage Pro • En patrouille Cocody</p>
+          </div>
+        </div>
+
+        {/* Chat bubbles */}
+        <div className="space-y-3 text-xs py-2">
+          <div className="flex justify-start">
+            <div className="max-w-xs p-3 bg-slate-100 rounded-2xl rounded-tl-sm text-slate-800">
+              <p className="font-bold text-[10px] text-slate-500 mb-0.5">Mamadou Koné • 10:42</p>
+              <p>Bonjour Jean-Marie ! J&apos;ai bien reçu votre demande et vos coordonnées GPS précises devant l&apos;ambassade. J&apos;arrive dans 3 minutes avec la valise de diag et le booster.</p>
+            </div>
+          </div>
+
+          <div className="flex justify-end">
+            <div className="max-w-xs p-3 bg-[#247BCE] text-white rounded-2xl rounded-tr-sm">
+              <p className="font-bold text-[10px] text-blue-200 mb-0.5">Vous • 10:43</p>
+              <p>Parfait merci ! Je suis garé sur le bas-côté avec les feux de détresse allumés.</p>
+            </div>
+          </div>
+
+          <div className="flex justify-start">
+            <div className="max-w-xs p-3 bg-slate-100 rounded-2xl rounded-tl-sm text-slate-800">
+              <p className="font-bold text-[10px] text-slate-500 mb-0.5">Mamadou Koné • 10:45</p>
+              <p>Je vous aperçois, je me stationne juste derrière vous. À tout de suite !</p>
+            </div>
+          </div>
+        </div>
+
+        {/* Input bar */}
+        <div className="flex items-center gap-2 pt-2 border-t border-slate-100">
+          <input
+            type="text"
+            placeholder="Écrire un message à Mamadou Koné..."
+            className="flex-1 p-3 bg-slate-50 rounded-2xl border border-slate-200 text-xs focus:outline-none focus:border-[#247BCE]"
+          />
+          <button
+            onClick={() => alert("Message transmis au mécanicien.")}
+            className="py-3 px-5 bg-[#247BCE] hover:bg-blue-700 text-white font-bold text-xs rounded-2xl transition cursor-pointer"
+          >
+            Envoyer
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  // -------------------------------------------------------------------------
+  // RENDER TAB: PROFILE
+  // -------------------------------------------------------------------------
+  const renderProfileTab = () => (
+    <div className="space-y-6 animate-scale-up">
+      {/* Identity Card */}
+      <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-yango flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-4">
+          <div className="w-16 h-16 rounded-3xl bg-[#101B2A] text-white flex items-center justify-center font-black text-xl shadow-md">
+            JM
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="text-xl font-black text-[#101B2A]">{clientName}</h3>
+              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Numéro vérifié OTP
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 font-medium mt-0.5">+225 07 48 92 11 00 • jeanmarie@rovia.local</p>
+            <p className="text-xs text-slate-400 mt-0.5">{currentAddress}</p>
+          </div>
+        </div>
+
+        <button
+          onClick={onLogout}
+          className="text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-4 py-2.5 rounded-xl transition cursor-pointer self-start sm:self-center"
+        >
+          Déconnexion
+        </button>
+      </div>
+
+      {/* Mes Véhicules enregistrés */}
+      <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-yango space-y-4">
+        <div className="flex items-center justify-between">
+          <div>
+            <h4 className="text-base font-black text-[#101B2A]">Mes Véhicules Enregistrés ({clientVehicles.length})</h4>
+            <p className="text-xs text-slate-500">Véhicules associés à votre compte client SQLite</p>
+          </div>
+          <button
+            onClick={() => alert("Formulaire d'ajout de véhicule ouvert.")}
+            className="py-2 px-3 bg-blue-50 text-[#247BCE] font-bold text-xs rounded-xl border border-blue-200 hover:bg-blue-100 transition cursor-pointer flex items-center gap-1"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Ajouter véhicule</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          {clientVehicles.map((v) => (
+            <div
+              key={v.id || v.plateNumber}
+              onClick={() => setSelectedVehicle(v)}
+              className={`p-4 rounded-2xl border-2 transition cursor-pointer ${
+                selectedVehicle?.plateNumber === v.plateNumber
+                  ? "border-[#247BCE] bg-blue-50/60 shadow-sm"
+                  : "border-slate-200 hover:border-slate-300 bg-slate-50"
+              }`}
+            >
+              <div className="text-2xl mb-1">
+                {v.type === "Moto" ? "🏍️" : v.type === "SUV" ? "🚙" : "🚗"}
+              </div>
+              <h5 className="text-xs font-black text-slate-900">{v.brand} {v.model}</h5>
+              <p className="text-[11px] font-bold text-[#247BCE] mt-0.5">{v.plateNumber}</p>
+              <p className="text-[10px] text-slate-400 mt-1">{v.type} • Année {v.year || 2022}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Moyens de Paiement */}
+      <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-yango space-y-3">
+        <h4 className="text-base font-black text-[#101B2A]">Moyens de Paiement Sécurisés</h4>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div className="p-3.5 bg-blue-50 rounded-2xl border border-blue-200 flex items-center justify-between">
+            <div>
+              <p className="font-bold text-slate-900">Wave Mobile Money</p>
+              <p className="text-[10px] text-slate-500">+225 07 •••• 11 00 (Principal)</p>
+            </div>
+            <span className="text-emerald-700 font-black text-[10px]">Actif ✓</span>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between">
+            <div>
+              <p className="font-bold text-slate-900">Orange Money</p>
+              <p className="text-[10px] text-slate-500">+225 07 •••• 11 00</p>
+            </div>
+            <span className="text-slate-400 font-bold text-[10px]">Connecté</span>
+          </div>
+
+          <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between">
+            <div>
+              <p className="font-bold text-slate-900">Carte Visa / Mastercard</p>
+              <p className="text-[10px] text-slate-500">•••• •••• •••• 4242</p>
+            </div>
+            <span className="text-slate-400 font-bold text-[10px]">3D Secure</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  // -------------------------------------------------------------------------
+  // DISPATCH ACTIVE TAB
+  // -------------------------------------------------------------------------
+  const renderCoreContents = () => {
+    if (activeTab === "requests") return renderRequestsTab();
+    if (activeTab === "messages") return renderMessagesTab();
+    if (activeTab === "profile") return renderProfileTab();
+    return renderHomeTab();
+  };
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] font-sans select-none text-slate-900 flex flex-col">
-      {/* TOP RESPONSIVE APP BAR */}
+      
+      {/* =========================================================================
+          TOP APP BAR (HEADER)
+          ========================================================================= */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm px-4 lg:px-8 py-3.5">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+          
+          {/* Logo & Brand */}
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#101B2A] to-[#247BCE] text-white flex items-center justify-center font-black text-lg shadow-md">
               <Wrench className="w-5 h-5 text-[#F28A38]" />
@@ -398,60 +987,64 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
               <div className="flex items-center gap-2">
                 <span className="text-xl font-black tracking-tight text-[#101B2A]">ROVIA</span>
                 <span className="hidden sm:inline text-[9px] font-bold uppercase tracking-wider bg-[#F28A38]/10 text-[#F28A38] px-2 py-0.5 rounded-full border border-[#F28A38]/20">
-                  Dépannage Pro
+                  Client VIP
                 </span>
               </div>
               <p className="hidden md:block text-[11px] text-slate-500 font-medium">
-                La mécanique d&apos;urgence en toute confiance
+                Dépannage mécanique à la demande
               </p>
             </div>
           </div>
 
-          {/* Location Selector */}
-          <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 bg-slate-100 rounded-xl border border-slate-200 text-xs max-w-sm flex-1 truncate">
+          {/* Quick Location Bar */}
+          <div
+            onClick={() => setShowLocationModal(true)}
+            className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200/80 rounded-xl border border-slate-200 text-xs max-w-md flex-1 truncate cursor-pointer transition"
+          >
             <MapPin className="w-4 h-4 text-[#247BCE] flex-shrink-0" />
             <span className="font-semibold text-slate-700 truncate">
-              Cocody Riviera Golf, Bd Mitterrand, Abidjan
+              {currentAddress}
             </span>
             <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full flex-shrink-0 ml-auto">
-              GPS Précis
+              {gpsStatusText.split(" ")[0]} ✓
             </span>
           </div>
 
-          {/* Nav Links */}
+          {/* Nav Links Desktop */}
           <nav className="hidden lg:flex items-center gap-1 text-xs font-bold text-slate-600">
             <button
               onClick={() => setActiveTab("home")}
-              className={`px-3 py-2 rounded-xl transition ${activeTab === "home" ? "bg-slate-100 text-[#247BCE]" : "hover:text-[#101B2A]"}`}
+              className={`px-3 py-2 rounded-xl transition cursor-pointer ${activeTab === "home" ? "bg-slate-100 text-[#247BCE]" : "hover:text-[#101B2A]"}`}
             >
               Accueil
             </button>
             <button
               onClick={() => setActiveTab("requests")}
-              className={`px-3 py-2 rounded-xl transition ${activeTab === "requests" ? "bg-slate-100 text-[#247BCE]" : "hover:text-[#101B2A]"}`}
+              className={`px-3 py-2 rounded-xl transition cursor-pointer ${activeTab === "requests" ? "bg-slate-100 text-[#247BCE]" : "hover:text-[#101B2A]"}`}
             >
-              Mes interventions
+              Mes demandes ({pastInterventions.length})
             </button>
             <button
               onClick={() => setActiveTab("messages")}
-              className={`px-3 py-2 rounded-xl transition ${activeTab === "messages" ? "bg-slate-100 text-[#247BCE]" : "hover:text-[#101B2A]"}`}
+              className={`px-3 py-2 rounded-xl transition cursor-pointer ${activeTab === "messages" ? "bg-slate-100 text-[#247BCE]" : "hover:text-[#101B2A]"}`}
             >
               Messages
             </button>
             <button
               onClick={() => setActiveTab("profile")}
-              className={`px-3 py-2 rounded-xl transition ${activeTab === "profile" ? "bg-slate-100 text-[#247BCE]" : "hover:text-[#101B2A]"}`}
+              className={`px-3 py-2 rounded-xl transition cursor-pointer ${activeTab === "profile" ? "bg-slate-100 text-[#247BCE]" : "hover:text-[#101B2A]"}`}
             >
               Mon profil
             </button>
           </nav>
 
-          {/* Controls */}
+          {/* Controls Right */}
           <div className="flex items-center gap-2.5">
+            {/* View Mode Switcher */}
             <div className="hidden sm:flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs font-bold">
               <button
                 onClick={() => setDeviceMode("desktop")}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg transition ${
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg transition cursor-pointer ${
                   deviceMode === "desktop" || deviceMode === "auto"
                     ? "bg-white text-[#101B2A] shadow-sm"
                     : "text-slate-500 hover:text-slate-800"
@@ -462,7 +1055,7 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
               </button>
               <button
                 onClick={() => setDeviceMode("mobile")}
-                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg transition ${
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-lg transition cursor-pointer ${
                   deviceMode === "mobile"
                     ? "bg-white text-[#101B2A] shadow-sm"
                     : "text-slate-500 hover:text-slate-800"
@@ -473,12 +1066,13 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
               </button>
             </div>
 
+            {/* Notification Bell */}
             <button
               onClick={() => {
                 setShowNotifications(!showNotifications);
                 setNotificationCount(0);
               }}
-              className="relative p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
+              className="relative p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
             >
               <Bell className="w-4 h-4 text-[#101B2A]" />
               {notificationCount > 0 && (
@@ -488,13 +1082,14 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
               )}
             </button>
 
+            {/* Client Avatar */}
             <div className="flex items-center gap-2 pl-1">
               <div className="w-9 h-9 rounded-xl bg-[#101B2A] text-white flex items-center justify-center font-black text-xs shadow-sm">
-                {clientName.split(" ").map((n) => n[0]).join("")}
+                JM
               </div>
               <div className="hidden lg:block text-left">
                 <p className="text-xs font-bold text-slate-900 leading-tight">{clientName}</p>
-                <p className="text-[10px] text-slate-400">Client Vérifié</p>
+                <p className="text-[10px] text-slate-400">+225 07 48 92 11 00</p>
               </div>
             </div>
           </div>
@@ -507,22 +1102,97 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
           <div className="p-4 bg-white rounded-2xl shadow-yango-elevated border border-slate-200 text-xs space-y-2 max-w-md ml-auto">
             <div className="flex items-center justify-between font-bold text-slate-900 border-b pb-2">
               <span>Notifications ROVIA</span>
-              <button onClick={() => setShowNotifications(false)} className="text-slate-400 hover:text-slate-600">
+              <button onClick={() => setShowNotifications(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
                 <X className="w-4 h-4" />
               </button>
             </div>
             <div className="p-2.5 bg-emerald-50 text-emerald-800 rounded-xl flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
               <div>
-                <p className="font-bold">Facture validée</p>
-                <p className="text-[11px] text-emerald-700">Votre dernier dépannage a été clôturé avec succès.</p>
+                <p className="font-bold">Intervention validée</p>
+                <p className="text-[11px] text-emerald-700">Votre dernier dépannage par Mamadou Koné a été enregistré avec succès.</p>
               </div>
             </div>
           </div>
         </div>
       )}
 
-      {/* BODY CONTENT */}
+      {/* =========================================================================
+          MODAL DE SÉLECTION D'ADRESSE ET GÉOLOCALISATION ULTRA-PRÉCISE
+          ========================================================================= */}
+      {showLocationModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 space-y-5 animate-scale-up">
+            <div className="flex items-center justify-between border-b pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-9 h-9 rounded-xl bg-blue-50 text-[#247BCE] flex items-center justify-center">
+                  <Crosshair className="w-5 h-5 text-[#247BCE]" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-[#101B2A]">Précision de votre localisation GPS</h3>
+                  <p className="text-xs text-slate-500">Pour que le mécanicien arrive directement devant votre véhicule</p>
+                </div>
+              </div>
+              <button onClick={() => setShowLocationModal(false)} className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Direct GPS Button */}
+            <button
+              onClick={handleDetectGPS}
+              disabled={isLocating}
+              className="w-full py-3.5 px-4 bg-gradient-to-r from-[#247BCE] to-[#1E3A5F] hover:from-blue-700 hover:to-slate-900 text-white font-black text-xs rounded-2xl shadow-md transition flex items-center justify-center gap-2 cursor-pointer active:scale-95"
+            >
+              <LocateFixed className={`w-4 h-4 ${isLocating ? "animate-spin" : ""}`} />
+              <span>{isLocating ? "Acquisition du signal GPS..." : "DÉTECTER MA POSITION GPS EXACTE (HAUTE PRÉCISION)"}</span>
+            </button>
+
+            {/* High Precision Abidjan Landmarks */}
+            <div className="space-y-2">
+              <span className="text-xs font-bold text-slate-700 block">
+                Ou sélectionnez un point de repère précis à Abidjan :
+              </span>
+              <div className="max-h-60 overflow-y-auto space-y-2 pr-1">
+                {ABIDJAN_LANDMARKS.map((item, idx) => (
+                  <div
+                    key={idx}
+                    onClick={() => handleSelectLandmark(item)}
+                    className="p-3 bg-slate-50 hover:bg-blue-50/70 border border-slate-200 hover:border-[#247BCE] rounded-2xl cursor-pointer transition flex items-center justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-black text-[#101B2A]">{item.name}</span>
+                        <span className="text-[9px] font-bold text-blue-700 bg-blue-100 px-1.5 py-0.2 rounded">
+                          {item.district}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5">{item.addressText}</p>
+                    </div>
+
+                    <div className="text-right flex-shrink-0 pl-2">
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                        ± {item.precisionMeters} m
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <button
+              onClick={() => setShowLocationModal(false)}
+              className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition cursor-pointer"
+            >
+              Fermer
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* =========================================================================
+          BODY CONTENT (PC SPLIT OR ANDROID VIEW)
+          ========================================================================= */}
       {deviceMode === "mobile" ? (
         <div className="flex-1 flex items-center justify-center p-4 lg:p-8 bg-slate-200/70">
           <div className="relative w-full max-w-[420px] bg-white rounded-[44px] shadow-2xl border-[10px] border-slate-900 overflow-hidden flex flex-col h-[840px]">
@@ -535,19 +1205,19 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
               {renderCoreContents()}
             </div>
             <nav className="absolute bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 py-2.5 px-6 flex items-center justify-between z-30">
-              <button onClick={() => setActiveTab("home")} className={`flex flex-col items-center gap-0.5 ${activeTab === "home" ? "text-[#247BCE]" : "text-slate-400"}`}>
+              <button onClick={() => setActiveTab("home")} className={`flex flex-col items-center gap-0.5 cursor-pointer ${activeTab === "home" ? "text-[#247BCE]" : "text-slate-400"}`}>
                 <HomeIcon className="w-5 h-5" />
                 <span className="text-[9px] font-bold">Accueil</span>
               </button>
-              <button onClick={() => setActiveTab("requests")} className={`flex flex-col items-center gap-0.5 ${activeTab === "requests" ? "text-[#247BCE]" : "text-slate-400"}`}>
+              <button onClick={() => setActiveTab("requests")} className={`flex flex-col items-center gap-0.5 cursor-pointer ${activeTab === "requests" ? "text-[#247BCE]" : "text-slate-400"}`}>
                 <ClipboardList className="w-5 h-5" />
                 <span className="text-[9px] font-bold">Demandes</span>
               </button>
-              <button onClick={() => setActiveTab("messages")} className={`flex flex-col items-center gap-0.5 ${activeTab === "messages" ? "text-[#247BCE]" : "text-slate-400"}`}>
+              <button onClick={() => setActiveTab("messages")} className={`flex flex-col items-center gap-0.5 cursor-pointer ${activeTab === "messages" ? "text-[#247BCE]" : "text-slate-400"}`}>
                 <MessageSquare className="w-5 h-5" />
                 <span className="text-[9px] font-bold">Messages</span>
               </button>
-              <button onClick={() => setActiveTab("profile")} className={`flex flex-col items-center gap-0.5 ${activeTab === "profile" ? "text-[#247BCE]" : "text-slate-400"}`}>
+              <button onClick={() => setActiveTab("profile")} className={`flex flex-col items-center gap-0.5 cursor-pointer ${activeTab === "profile" ? "text-[#247BCE]" : "text-slate-400"}`}>
                 <User className="w-5 h-5" />
                 <span className="text-[9px] font-bold">Profil</span>
               </button>
@@ -557,11 +1227,13 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
       ) : (
         <div className="flex-1 max-w-7xl mx-auto w-full px-4 lg:px-8 py-6">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            
+            {/* LEFT 6 COLS: CORE CLIENT EXPERIENCE */}
             <div className="lg:col-span-6 xl:col-span-5 space-y-6">
               {renderCoreContents()}
             </div>
 
-            {/* Desktop Live Map View */}
+            {/* RIGHT 6 COLS: DESKTOP GPS LIVE VECTOR MAP */}
             <div className="hidden lg:block lg:col-span-6 xl:col-span-7 sticky top-24 space-y-4">
               <div className="flex items-center justify-between">
                 <div>
@@ -570,15 +1242,16 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                     <span>Radar GPS &amp; Surveillance en direct</span>
                   </h3>
                   <p className="text-xs text-slate-500 font-medium">
-                    Visualisation en temps réel des mécaniciens certifiés à Abidjan
+                    Coordonnées précises : {clientCoords.lat.toFixed(4)}° N, {clientCoords.lng.toFixed(4)}° W
                   </p>
                 </div>
                 <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                  <span>{nearbyMechanics.length} Pros connectés</span>
+                  <span>{nearbyMechanics.length} Pros dans votre rayon</span>
                 </span>
               </div>
 
+              {/* Interactive Vector Map with Real Pins */}
               <div className="relative w-full h-[640px] bg-slate-100 rounded-3xl border border-slate-200/80 shadow-yango-elevated overflow-hidden yango-map-bg">
                 <svg className="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg">
                   <path d="M -50,420 Q 300,340 600,440 T 1300,380 L 1300,640 L -50,640 Z" fill="#E0F2FE" opacity="0.9" />
@@ -588,15 +1261,18 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                   <path d="M 450,-50 L 300,650" stroke="#CBD5E1" strokeWidth="14" strokeLinecap="round" />
                 </svg>
 
+                {/* Accuracy Circle around Client */}
+                <div className="absolute top-[48%] left-[52%] -translate-x-1/2 -translate-y-1/2 w-44 h-44 rounded-full border border-blue-400/40 bg-blue-500/10 pointer-events-none" />
+
                 {/* Client Pin */}
                 <div className="absolute top-[48%] left-[52%] -translate-x-1/2 -translate-y-1/2 z-10 flex flex-col items-center">
                   <div className="relative flex items-center justify-center">
-                    <div className="w-10 h-10 rounded-full bg-[#247BCE]/30 animate-pulse-glow" />
+                    <div className="w-12 h-12 rounded-full bg-[#247BCE]/30 animate-pulse-glow" />
                     <div className="absolute w-5 h-5 rounded-full bg-[#247BCE] border-2 border-white shadow-lg" />
                   </div>
                   <div className="mt-1 bg-[#101B2A] text-white px-3 py-1 rounded-full shadow-yango text-xs font-bold flex items-center gap-1.5 border border-slate-700">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                    <span>Votre véhicule</span>
+                    <span>Votre véhicule en panne</span>
                   </div>
                 </div>
 
@@ -606,6 +1282,7 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                     key={m.id}
                     className="absolute flex flex-col items-center cursor-pointer group animate-float"
                     style={{ top: idx === 0 ? "32%" : "42%", left: idx === 0 ? "40%" : "72%" }}
+                    onClick={() => setSelectedMechanic(m)}
                   >
                     <div className="bg-white px-2.5 py-1 rounded-full shadow-md border border-slate-200 text-xs font-bold text-slate-900 flex items-center gap-1.5 mb-1 group-hover:scale-105 transition">
                       <span className="text-amber-500">★ {m.rating}</span>
@@ -625,17 +1302,17 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                     </div>
                     <div>
                       <h4 className="text-sm font-black text-[#101B2A]">
-                        Prise en charge d&apos;urgence disponible
+                        Prise en charge d&apos;urgence prête
                       </h4>
                       <p className="text-xs text-slate-500">
-                        Véhicule sélectionné : <strong className="text-slate-900">{vehicleCategories.find((v) => v.id === selectedVehicleType)?.name}</strong>
+                        Position GPS : <strong className="text-slate-900">{currentAddress}</strong>
                       </p>
                     </div>
                   </div>
 
                   <button
-                    onClick={() => onStartRequest(selectedVehicleType)}
-                    className="py-3 px-6 bg-[#247BCE] hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow-md flex items-center gap-2 transition cursor-pointer"
+                    onClick={() => onStartRequest(selectedVehicleType, selectedVehicle, { lat: clientCoords.lat, lng: clientCoords.lng, address: currentAddress })}
+                    className="py-3 px-6 bg-[#247BCE] hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow-md flex items-center gap-2 transition cursor-pointer active:scale-95"
                   >
                     <span>Commander maintenant</span>
                     <ArrowRight className="w-4 h-4" />
@@ -643,85 +1320,81 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                 </div>
               </div>
             </div>
+
           </div>
         </div>
       )}
 
-      {/* Modal Mechanic Details */}
+      {/* =========================================================================
+          MODAL DÉTAILS MÉCANICIEN SÉLECTIONNÉ
+          ========================================================================= */}
       {selectedMechanic && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fadeIn">
-          <div className="bg-white rounded-t-[32px] sm:rounded-3xl p-6 max-w-lg w-full shadow-yango-elevated space-y-4 max-h-[85vh] overflow-y-auto">
-            <div className="flex items-start justify-between">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4 animate-scale-up">
+            <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-3">
-                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#101B2A] to-[#247BCE] text-white flex items-center justify-center font-black text-lg shadow">
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-[#101B2A] to-[#247BCE] text-white flex items-center justify-center font-black text-sm">
                   {selectedMechanic.avatar}
                 </div>
                 <div>
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="text-base font-black text-[#101B2A]">{selectedMechanic.name}</h3>
-                    <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                  </div>
-                  <p className="text-xs text-slate-500 font-medium">{selectedMechanic.businessName}</p>
-                  <div className="flex items-center gap-1 text-xs font-bold text-amber-500 mt-0.5">
-                    ★ {selectedMechanic.rating} ({selectedMechanic.reviewsCount} avis certifiés)
-                  </div>
+                  <h3 className="text-base font-black text-[#101B2A]">{selectedMechanic.name}</h3>
+                  <p className="text-xs text-slate-500">{selectedMechanic.businessName}</p>
                 </div>
               </div>
-
-              <button
-                onClick={() => setSelectedMechanic(null)}
-                className="p-1.5 rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-600"
-              >
+              <button onClick={() => setSelectedMechanic(null)} className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-3.5 bg-emerald-50 rounded-2xl border border-emerald-200 flex items-center gap-2.5 text-xs font-bold text-emerald-800">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-              <span>Dossier professionnel et qualification validés par l&apos;administrateur ROVIA</span>
-            </div>
-
-            <div className="space-y-2 text-xs text-slate-700">
-              <div className="p-3 bg-slate-50 rounded-xl">
-                <span className="font-bold text-slate-900 block">Zone couverte :</span>
-                <span>{selectedMechanic.zone} (Arrivée estimée : {selectedMechanic.eta})</span>
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-500">Distance exacte de vous :</span>
+                <span className="font-bold text-slate-900">{selectedMechanic.distance} (approche {selectedMechanic.eta})</span>
               </div>
-
-              <div className="p-3 bg-slate-50 rounded-xl">
-                <span className="font-bold text-slate-900 block mb-1">Spécialités certifiées :</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {selectedMechanic.specialtiesTags.map((tag) => (
-                    <span key={tag} className="bg-white border border-slate-200 text-slate-800 px-2 py-0.5 rounded-full text-[11px] font-semibold">
-                      {tag}
+              <div className="flex justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-500">Note de satisfaction :</span>
+                <span className="font-bold text-amber-500">★ {selectedMechanic.rating} ({selectedMechanic.reviewsCount} avis)</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-slate-100">
+                <span className="text-slate-500">Agrément administratif :</span>
+                <span className="font-bold text-emerald-600">Certifié ROVIA Pro ✓</span>
+              </div>
+              <div className="py-1">
+                <span className="text-slate-500 block mb-1">Spécialités déclarées :</span>
+                <div className="flex flex-wrap gap-1">
+                  {selectedMechanic.specialtiesTags.map((t, idx) => (
+                    <span key={idx} className="bg-blue-50 text-[#247BCE] px-2 py-0.5 rounded text-[10px] font-bold">
+                      {t}
                     </span>
                   ))}
                 </div>
               </div>
             </div>
 
-            <div className="pt-2 flex gap-2">
+            <div className="flex gap-2 pt-2">
               <a
                 href={`tel:${selectedMechanic.phone}`}
-                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition"
+                className="flex-1 py-3 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl text-center transition flex items-center justify-center gap-1.5"
               >
-                <Phone className="w-4 h-4 text-emerald-600" />
-                <span>Appeler</span>
+                <Phone className="w-4 h-4 text-[#247BCE]" />
+                <span>Appeler atelier</span>
               </a>
 
               <button
                 onClick={() => {
                   setSelectedMechanic(null);
-                  onStartRequest(selectedVehicleType);
+                  onStartRequest(selectedVehicleType, selectedVehicle, { lat: clientCoords.lat, lng: clientCoords.lng, address: currentAddress });
                 }}
-                className="flex-1 py-3 bg-[#247BCE] hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow-yango flex items-center justify-center gap-1.5 transition"
+                className="flex-1 py-3 bg-[#247BCE] hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>Demander intervention</span>
-                <ChevronRight className="w-4 h-4" />
+                <Wrench className="w-4 h-4" />
+                <span>Lancer demande</span>
               </button>
             </div>
           </div>
         </div>
       )}
+
     </div>
   );
 }

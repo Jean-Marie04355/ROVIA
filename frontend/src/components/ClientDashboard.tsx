@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import RoviaClientHome from "@/components/RoviaClientHome";
-import { createBreakdownRequest, submitReview } from "@/lib/api";
+import { createBreakdownRequest, submitReview, fetchClientProfile } from "@/lib/api";
 import { 
   Navigation, 
   MapPin, 
@@ -52,6 +52,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   const [selectedService, setSelectedService] = useState<string>("diag");
   const [vehicle, setVehicle] = useState("Toyota Corolla 2022 (CI-5491-EF)");
   const [pickupAddress, setPickupAddress] = useState("Cocody Riviera Golf, Bd Mitterrand, Abidjan");
+  const [exactCoords, setExactCoords] = useState<{ lat: number; lng: number }>({ lat: 5.3491, lng: -4.0182 });
   const [paymentMethod, setPaymentMethod] = useState<"wave" | "orange" | "card" | "cash">("wave");
   
   const [mechanicPosition, setMechanicPosition] = useState({ x: 32, y: 72 });
@@ -64,6 +65,25 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
   const [showVehicleModal, setShowVehicleModal] = useState(false);
   const [currentRequestId, setCurrentRequestId] = useState<string | null>(null);
+  const [vehiclesList, setVehiclesList] = useState<any[]>([
+    { brand: "Toyota", model: "Corolla", plateNumber: "CI-5491-EF", type: "Voiture", year: 2022 },
+    { brand: "Peugeot", model: "3008", plateNumber: "CI-9821-AB", type: "SUV", year: 2021 },
+    { brand: "Yamaha", model: "NMAX 155", plateNumber: "CI-1123-M", type: "Moto", year: 2023 },
+  ]);
+
+  useEffect(() => {
+    fetchClientProfile()
+      .then((data) => {
+        if (data?.vehicles && data.vehicles.length > 0) {
+          setVehiclesList(data.vehicles);
+          setVehicle(`${data.vehicles[0].brand} ${data.vehicles[0].model} (${data.vehicles[0].plateNumber || ""})`);
+        }
+        if (data?.address) {
+          setPickupAddress(data.address);
+        }
+      })
+      .catch((e) => console.warn("Failed to load client vehicles:", e));
+  }, []);
 
   const services: ServiceTariff[] = [
     {
@@ -142,8 +162,8 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
       const res = await createBreakdownRequest({
         breakdownType: currentServiceObj.name,
         description: `Demande pour ${vehicle} : ${currentServiceObj.subtitle}`,
-        latitude: 5.3491,
-        longitude: -4.0182,
+        latitude: exactCoords.lat,
+        longitude: exactCoords.lng,
         addressText: pickupAddress,
         vehicleName: vehicle,
       });
@@ -174,13 +194,19 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
     return (
       <RoviaClientHome
         clientName={clientName}
-        onStartRequest={(vehicleCat) => {
-          if (vehicleCat) {
-            if (vehicleCat === "moto") setVehicle("Yamaha NMAX (CI-1123-M)");
+        onStartRequest={(vehicleCat, chosenVehicle, currentGPS) => {
+          if (chosenVehicle) {
+            setVehicle(`${chosenVehicle.brand} ${chosenVehicle.model} (${chosenVehicle.plateNumber || ""})`);
+          } else if (vehicleCat) {
+            if (vehicleCat === "moto") setVehicle("Yamaha NMAX 155 (CI-1123-M)");
             else if (vehicleCat === "camion") setVehicle("Mercedes Actros (CI-7812-PL)");
             else if (vehicleCat === "tracteur") setVehicle("Massey Ferguson (AGRI-04)");
             else if (vehicleCat === "chantier") setVehicle("Caterpillar 320D (TP-09)");
             else setVehicle("Toyota Corolla 2022 (CI-5491-EF)");
+          }
+          if (currentGPS) {
+            setPickupAddress(currentGPS.address);
+            setExactCoords({ lat: currentGPS.lat, lng: currentGPS.lng });
           }
           setViewMode("order");
         }}
@@ -282,8 +308,25 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
             />
           </div>
           <button
-            onClick={() => setPickupAddress("Cocody Riviera Golf, Bd Mitterrand, Abidjan")}
-            className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-[#247BCE] transition"
+            onClick={() => {
+              if (typeof window !== "undefined" && navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                  (pos) => {
+                    setExactCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+                    setPickupAddress(`Position GPS précise : ${pos.coords.latitude.toFixed(4)}° N, ${pos.coords.longitude.toFixed(4)}° W (Abidjan)`);
+                  },
+                  () => {
+                    setPickupAddress("Cocody Riviera Golf, Bd Mitterrand, face Ambassade des USA");
+                    setExactCoords({ lat: 5.3491, lng: -4.0182 });
+                  },
+                  { enableHighAccuracy: true, timeout: 8000 }
+                );
+              } else {
+                setPickupAddress("Cocody Riviera Golf, Bd Mitterrand, face Ambassade des USA");
+              }
+            }}
+            title="Localiser mon véhicule par GPS haute précision"
+            className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-[#247BCE] transition cursor-pointer"
           >
             <LocateFixed className="w-4 h-4 text-[#247BCE]" />
           </button>
@@ -637,22 +680,18 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
             </div>
 
             <div className="space-y-2">
-              {[
-                { name: "Toyota Corolla 2022", plate: "CI-5491-EF", type: "Berline" },
-                { name: "Peugeot 3008 2021", plate: "CI-9821-AB", type: "SUV" },
-                { name: "Yamaha NMAX 155", plate: "CI-1123-M", type: "Moto" },
-              ].map((v) => (
+              {vehiclesList.map((v, idx) => (
                 <div
-                  key={v.plate}
+                  key={v.plateNumber || idx}
                   onClick={() => {
-                    setVehicle(`${v.name} (${v.plate})`);
+                    setVehicle(`${v.brand} ${v.model} (${v.plateNumber || ""})`);
                     setShowVehicleModal(false);
                   }}
                   className="p-3 rounded-xl border border-slate-200 hover:border-[#247BCE] hover:bg-blue-50/50 cursor-pointer transition flex items-center justify-between"
                 >
                   <div>
-                    <p className="text-xs font-bold text-slate-900">{v.name}</p>
-                    <p className="text-[10px] text-slate-500">{v.plate} • {v.type}</p>
+                    <p className="text-xs font-bold text-slate-900">{v.brand} {v.model}</p>
+                    <p className="text-[10px] text-slate-500">{v.plateNumber || "Sans immatriculation"} • {v.type || "Véhicule"}</p>
                   </div>
                   <ChevronRight className="w-4 h-4 text-slate-400" />
                 </div>

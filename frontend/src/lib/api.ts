@@ -160,3 +160,32 @@ export async function submitReview(data: {
     return null;
   }
 }
+
+export async function fetchClientProfile(phone?: string) {
+  try {
+    const base = getApiBase();
+    const url = phone ? `${base}/api/client?phone=${encodeURIComponent(phone)}` : `${base}/api/client`;
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.success ? json.data : null;
+  } catch (error) {
+    console.warn("fetchClientProfile error:", error);
+    return null;
+  }
+}
+
+export async function updateClientAddress(address: string, phone?: string) {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/client`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address, phone }),
+    });
+    return await res.json();
+  } catch (error) {
+    console.warn("updateClientAddress error:", error);
+    return null;
+  }
+}
