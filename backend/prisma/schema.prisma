@@ -1,4 +1,4 @@
-// Prisma configuration for SQLite
+// Prisma schema for ROVIA (SQLite)
 generator client {
   provider = "prisma-client-js"
 }
@@ -8,20 +8,320 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// -------------------------------------------------------------
+// Utilisateurs et Authentification
+// -------------------------------------------------------------
 model User {
-  id        String   @id @default(cuid())
-  email     String   @unique
-  name      String?
-  role      String   @default("user")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id              String           @id @default(cuid())
+  role            String           // "CLIENT", "MECHANIC", "ADMIN"
+  phone           String           @unique
+  phoneVerified   Boolean          @default(false)
+  email           String?          @unique
+  passwordHash    String
+  firstName       String
+  lastName        String
+  avatarUrl       String?
+  isActive        Boolean          @default(true)
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  // Relations selon le rôle
+  clientProfile   ClientProfile?
+  mechanicProfile MechanicProfile?
+  adminAccount    AdminAccount?
+
+  // Relations communes
+  sentMessages     Message[]       @relation("SenderMessages")
+  notifications    Notification[]
+  complaints       Complaint[]     @relation("UserComplaints")
 }
 
-model Project {
+// -------------------------------------------------------------
+// Profil Client
+// -------------------------------------------------------------
+model ClientProfile {
+  id            String             @id @default(cuid())
+  userId        String             @unique
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  address       String?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  vehicles      Vehicle[]
+  requests      BreakdownRequest[]
+  reviews       Review[]           @relation("ClientReviews")
+}
+
+// -------------------------------------------------------------
+// Profil Mécanicien
+// -------------------------------------------------------------
+model MechanicProfile {
+  id                  String             @id @default(cuid())
+  userId              String             @unique
+  user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  businessName        String?            // Nom d'atelier ou commercial
+  experienceYears     Int                @default(0)
+  specialties         String             // Stocké en JSON ou liste séparée par des virgules
+  bio                 String?
+  interventionZone    String             // Zone géographique couverte
+  
+  // Disponibilité & GPS
+  isAvailable         Boolean            @default(false)
+  currentLatitude     Float?
+  currentLongitude    Float?
+  lastLocationUpdate  DateTime?
+  
+  // Validation administrative
+  verificationStatus  String             @default("PENDING") // PENDING, IN_REVIEW, APPROVED, REJECTED, DOCUMENTS_REQUIRED, SUSPENDED
+  rejectionReason     String?
+  approvedAt          DateTime?
+
+  // Métriques
+  ratingAverage       Float              @default(5.0)
+  ratingCount         Int                @default(0)
+  totalInterventions  Int                @default(0)
+
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  documents           MechanicDocument[]
+  verifications       MechanicVerification[]
+  interventions       Intervention[]
+  quotations          Quotation[]
+  reviews             Review[]           @relation("MechanicReviews")
+}
+
+// Documents justificatifs des mécaniciens
+model MechanicDocument {
+  id                String           @id @default(cuid())
+  mechanicProfileId String
+  mechanic          MechanicProfile  @relation(fields: [mechanicProfileId], references: [id], onDelete: Cascade)
+  type              String           // "ID_CARD", "PHOTO", "BUSINESS_LICENSE", "DIPLOMA_CERTIFICATE"
+  fileName          String
+  fileUrl           String
+  status            String           @default("PENDING") // PENDING, VALIDATED, REJECTED
+  comment           String?
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+}
+
+// Historique de vérification administrative
+model MechanicVerification {
+  id                String           @id @default(cuid())
+  mechanicProfileId String
+  mechanic          MechanicProfile  @relation(fields: [mechanicProfileId], references: [id], onDelete: Cascade)
+  reviewedByAdminId String
+  admin             AdminAccount     @relation(fields: [reviewedByAdminId], references: [id])
+  previousStatus    String
+  newStatus         String
+  decisionNote      String?
+  createdAt         DateTime         @default(now())
+}
+
+// -------------------------------------------------------------
+// Profil Administrateur
+// -------------------------------------------------------------
+model AdminAccount {
+  id            String                 @id @default(cuid())
+  userId        String                 @unique
+  user          User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  department    String                 @default("Support & Modération")
+  permissions   String                 @default("ALL") // "ALL", "VERIFICATION_ONLY", "FINANCE_ONLY"
+  createdAt     DateTime               @default(now())
+  updatedAt     DateTime               @updatedAt
+
+  verifications MechanicVerification[]
+  activities    AdminActivity[]
+}
+
+model AdminActivity {
+  id            String       @id @default(cuid())
+  adminId       String
+  admin         AdminAccount @relation(fields: [adminId], references: [id], onDelete: Cascade)
+  actionType    String       // "APPROVE_MECHANIC", "SUSPEND_USER", "UPDATE_COMMISSION", etc.
+  targetEntity  String       // "User", "MechanicProfile", "Payment"
+  targetId      String?
+  details       String?
+  ipAddress     String?
+  createdAt     DateTime     @default(now())
+}
+
+// -------------------------------------------------------------
+// Véhicule Client
+// -------------------------------------------------------------
+model Vehicle {
+  id              String            @id @default(cuid())
+  clientProfileId String
+  client          ClientProfile     @relation(fields: [clientProfileId], references: [id], onDelete: Cascade)
+  brand           String            // Ex: Toyota, Peugeot
+  model           String            // Ex: Yaris, 208
+  plateNumber     String?
+  type            String            @default("VOITURE") // "VOITURE", "MOTO", "UTILITAIRE", "POIDS_LOURD"
+  year            Int?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  requests        BreakdownRequest[]
+}
+
+// -------------------------------------------------------------
+// Demande de dépannage (Breakdown Request)
+// -------------------------------------------------------------
+model BreakdownRequest {
+  id              String          @id @default(cuid())
+  clientId        String
+  client          ClientProfile   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  vehicleId       String?
+  vehicle         Vehicle?        @relation(fields: [vehicleId], references: [id])
+  
+  breakdownType   String          // "BATTERIE", "PNEU", "MOTEUR", "FREINAGE", "ACCIDENT", "AUTRE"
+  description     String
+  
+  // Localisation de la panne
+  latitude        Float
+  longitude       Float
+  addressText     String?
+  
+  status          String          @default("SEARCHING") // "SEARCHING", "ACCEPTED", "IN_PROGRESS", "COMPLETED", "CANCELLED"
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  intervention    Intervention?
+}
+
+// -------------------------------------------------------------
+// Intervention
+// -------------------------------------------------------------
+model Intervention {
+  id                String            @id @default(cuid())
+  requestId         String            @unique
+  request           BreakdownRequest  @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  mechanicId        String
+  mechanic          MechanicProfile   @relation(fields: [mechanicId], references: [id])
+  
+  status            String            @default("EN_ROUTE") // "EN_ROUTE", "ARRIVED", "DIAGNOSING", "REPAIRING", "FINISHED", "CANCELLED"
+  startedAt         DateTime          @default(now())
+  arrivedAt         DateTime?
+  completedAt       DateTime?
+  
+  // Suivi GPS
+  mechanicLat       Float?
+  mechanicLng       Float?
+  estimatedMinutes  Int?
+
+  quotation         Quotation?
+  payment           Payment?
+  review            Review?
+  conversation      Conversation?
+}
+
+// -------------------------------------------------------------
+// Devis (Quotation)
+// -------------------------------------------------------------
+model Quotation {
+  id             String        @id @default(cuid())
+  interventionId String        @unique
+  intervention   Intervention  @relation(fields: [interventionId], references: [id], onDelete: Cascade)
+  mechanicId     String
+  mechanic       MechanicProfile @relation(fields: [mechanicId], references: [id])
+  
+  diagnosticFee  Float         @default(0.0)
+  repairFee      Float         @default(0.0)
+  partsFee       Float         @default(0.0)
+  totalAmount    Float
+  
+  status         String        @default("PENDING") // "PENDING", "ACCEPTED", "REJECTED"
+  rejectedReason String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+// -------------------------------------------------------------
+// Paiement & Commissions
+// -------------------------------------------------------------
+model Payment {
+  id             String        @id @default(cuid())
+  interventionId String        @unique
+  intervention   Intervention  @relation(fields: [interventionId], references: [id], onDelete: Cascade)
+  
+  amount         Float
+  currency       String        @default("XOF") // FCFA ou EUR
+  paymentMethod  String        // "MOBILE_MONEY", "CARD", "CASH"
+  status         String        @default("PENDING") // "PENDING", "COMPLETED", "FAILED", "REFUNDED"
+  transactionRef String?       @unique
+  
+  commissionRate Float         @default(0.15) // 15%
+  commissionFee  Float         @default(0.0)
+  mechanicPayout Float         @default(0.0)
+  
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+}
+
+// -------------------------------------------------------------
+// Évaluation & Avis
+// -------------------------------------------------------------
+model Review {
+  id             String          @id @default(cuid())
+  interventionId String          @unique
+  intervention   Intervention    @relation(fields: [interventionId], references: [id], onDelete: Cascade)
+  clientId       String
+  client         ClientProfile   @relation("ClientReviews", fields: [clientId], references: [id])
+  mechanicId     String
+  mechanic       MechanicProfile @relation("MechanicReviews", fields: [mechanicId], references: [id])
+  
+  rating         Int             // 1 à 5
+  comment        String?
+  createdAt      DateTime        @default(now())
+}
+
+// -------------------------------------------------------------
+// Messagerie & Communications
+// -------------------------------------------------------------
+model Conversation {
+  id             String        @id @default(cuid())
+  interventionId String        @unique
+  intervention   Intervention  @relation(fields: [interventionId], references: [id], onDelete: Cascade)
+  createdAt      DateTime      @default(now())
+  messages       Message[]
+}
+
+model Message {
+  id             String        @id @default(cuid())
+  conversationId String
+  conversation   Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  senderId       String
+  sender         User          @relation("SenderMessages", fields: [senderId], references: [id])
+  content        String
+  createdAt      DateTime      @default(now())
+}
+
+// -------------------------------------------------------------
+// Notifications
+// -------------------------------------------------------------
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  title     String
+  body      String
+  type      String   // "STATUS_UPDATE", "OFFER", "ADMIN_ALERT", etc.
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+}
+
+// -------------------------------------------------------------
+// Réclamations (Complaints)
+// -------------------------------------------------------------
+model Complaint {
   id          String   @id @default(cuid())
-  title       String
-  description String?
-  status      String   @default("active")
+  userId      String
+  user        User     @relation("UserComplaints", fields: [userId], references: [id], onDelete: Cascade)
+  subject     String
+  description String
+  status      String   @default("OPEN") // "OPEN", "IN_INVESTIGATION", "RESOLVED", "DISMISSED"
+  adminNote   String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
