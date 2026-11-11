@@ -30,19 +30,6 @@ export default function RoviaApp() {
     details?: any;
   } | null>(null);
 
-  // Check if onboarding was already seen in localStorage
-  useEffect(() => {
-    try {
-      const seenOnboarding = localStorage.getItem("rovia_onboarding_completed");
-      if (seenOnboarding === "true") {
-        // User has already completed onboarding, default to role choice
-        // (but they can re-watch intro anytime)
-      }
-    } catch {
-      // ignore
-    }
-  }, []);
-
   const handleIntroComplete = () => {
     setCurrentView("onboarding");
   };
@@ -92,7 +79,7 @@ export default function RoviaApp() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B131E] text-slate-100 flex flex-col justify-center">
+    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-center">
       {/* 1. CINEMATIC INTRO ANIMATION */}
       {currentView === "intro" && (
         <IntroAnimation onComplete={handleIntroComplete} />
@@ -133,7 +120,7 @@ export default function RoviaApp() {
         />
       )}
 
-      {/* 6. MECHANIC VERIFICATION PORTAL (6 STATUSES) */}
+      {/* 6. MECHANIC VERIFICATION PORTAL */}
       {currentView === "mechanic_verification" && (
         <MechanicVerificationPortal
           initialStatus={activeUser?.details?.verificationStatus || "PENDING"}
@@ -142,7 +129,7 @@ export default function RoviaApp() {
         />
       )}
 
-      {/* 7. LOGIN SCREEN (ROLE TABS & DEMO CREDENTIALS) */}
+      {/* 7. LOGIN SCREEN */}
       {currentView === "login" && (
         <LoginScreen
           onBack={() => setCurrentView("role_choice")}
@@ -151,7 +138,7 @@ export default function RoviaApp() {
         />
       )}
 
-      {/* 8. CLIENT DASHBOARD */}
+      {/* 8. CLIENT DASHBOARD (YANGO / UBER STYLE) */}
       {currentView === "client_dashboard" && (
         <ClientDashboard
           clientName={activeUser?.name || "Jean Dupont"}

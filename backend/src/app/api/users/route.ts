@@ -5,6 +5,10 @@ export async function GET() {
   try {
     const users = await prisma.user.findMany({
       orderBy: { createdAt: "desc" },
+      include: {
+        clientProfile: true,
+        mechanicProfile: true,
+      },
     });
     return NextResponse.json({ success: true, data: users });
   } catch (error) {
@@ -21,20 +25,23 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { email, name, role } = body;
+    const { email, firstName, lastName, phone, password, role } = body;
 
-    if (!email) {
+    if (!phone || !firstName || !lastName) {
       return NextResponse.json(
-        { success: false, error: "Le champ 'email' est requis." },
+        { success: false, error: "Les champs 'phone', 'firstName' et 'lastName' sont requis." },
         { status: 400 }
       );
     }
 
     const user = await prisma.user.create({
       data: {
-        email,
-        name: name ?? null,
-        role: role ?? "user",
+        phone,
+        email: email || null,
+        firstName,
+        lastName,
+        passwordHash: password || "temp_secret_123",
+        role: role || "CLIENT",
       },
     });
 

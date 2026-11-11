@@ -21,14 +21,13 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
   const [otpCode, setOtpCode] = useState(["", "", "", "", "", ""]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [resendCountdown, setResendCountdown] = useState(45);
 
   const handleSubmitForm = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
     if (!firstName || !lastName || !phoneNumber || !password) {
-      setErrorMessage("Veuillez remplir tous les champs obligatoires (*).");
+      setErrorMessage("Veuillez renseigner tous les champs obligatoires (*).");
       return;
     }
 
@@ -42,7 +41,6 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
       return;
     }
 
-    // Move to OTP verification step
     setStep("otp");
   };
 
@@ -52,7 +50,6 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
     newOtp[index] = value;
     setOtpCode(newOtp);
 
-    // Auto focus next input
     if (value && index < 5) {
       const nextInput = document.getElementById(`otp-input-${index + 1}`);
       nextInput?.focus();
@@ -71,7 +68,6 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
       return;
     }
 
-    // Simulated successful OTP verification
     setTimeout(() => {
       setIsSubmitting(false);
       onSuccess({
@@ -84,24 +80,24 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
   };
 
   return (
-    <div className="min-h-screen bg-[#0B131E] flex flex-col justify-between p-6 max-w-lg mx-auto">
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-6 max-w-lg mx-auto">
       {/* Top Header */}
       <div>
         <button
           onClick={step === "otp" ? () => setStep("form") : onBack}
-          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white transition mb-4"
+          className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900 font-bold transition mb-4"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>{step === "otp" ? "Modifier mes informations" : "Changer de profil"}</span>
         </button>
 
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400">
-            <User className="w-5 h-5" />
+          <div className="w-11 h-11 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600 shadow-sm">
+            <User className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-black text-white">Compte Client</h1>
-            <p className="text-xs text-slate-400">
+            <h1 className="text-xl font-black text-slate-900">Créer un compte Client</h1>
+            <p className="text-xs text-slate-500 font-medium">
               {step === "form" ? "Remplissez vos informations personnelles" : "Vérification du numéro de téléphone"}
             </p>
           </div>
@@ -109,47 +105,46 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
       </div>
 
       {errorMessage && (
-        <div className="my-4 p-3 bg-red-500/10 border border-red-500/30 rounded-xl text-red-300 text-xs">
+        <div className="my-4 p-3 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 text-xs font-semibold">
           {errorMessage}
         </div>
       )}
 
       {/* STEP 1: FORM */}
       {step === "form" ? (
-        <form onSubmit={handleSubmitForm} className="space-y-4 my-auto py-4">
+        <form onSubmit={handleSubmitForm} className="space-y-3.5 my-auto py-4">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Prénom *</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Prénom *</label>
               <input
                 type="text"
                 required
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 placeholder="Ex: Jean"
-                className="w-full px-3 py-2.5 bg-rovia-card border border-rovia-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                className="w-full px-3.5 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500 shadow-sm"
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Nom *</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Nom *</label>
               <input
                 type="text"
                 required
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
                 placeholder="Ex: Dupont"
-                className="w-full px-3 py-2.5 bg-rovia-card border border-rovia-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                className="w-full px-3.5 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500 shadow-sm"
               />
             </div>
           </div>
 
-          {/* Téléphone avec indicatif */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">Numéro de téléphone *</label>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Numéro de téléphone *</label>
             <div className="flex gap-2">
               <select
                 value={countryCode}
                 onChange={(e) => setCountryCode(e.target.value)}
-                className="px-2.5 py-2.5 bg-rovia-card border border-rovia-border rounded-xl text-sm text-white focus:outline-none focus:border-cyan-500"
+                className="px-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 font-bold focus:outline-none focus:border-rose-500 shadow-sm"
               >
                 <option value="+225">🇨🇮 +225</option>
                 <option value="+33">🇫🇷 +33</option>
@@ -165,18 +160,17 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
                   value={phoneNumber}
                   onChange={(e) => setPhoneNumber(e.target.value)}
                   placeholder="07 00 00 00 00"
-                  className="w-full pl-9 pr-3 py-2.5 bg-rovia-card border border-rovia-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                  className="w-full pl-10 pr-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500 shadow-sm font-medium"
                 />
-                <Phone className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
               </div>
             </div>
-            <p className="text-[10px] text-slate-500 mt-1">Un code OTP vous sera envoyé par SMS pour vérification.</p>
+            <p className="text-[10px] text-slate-400 mt-1 font-medium">Un code OTP sécurisé vous sera envoyé par SMS.</p>
           </div>
 
-          {/* Email facultatif */}
           <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1">
-              Adresse e-mail <span className="text-slate-500 font-normal">(facultative)</span>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Adresse e-mail <span className="text-slate-400 font-normal">(facultative)</span>
             </label>
             <div className="relative">
               <input
@@ -184,16 +178,15 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="jean.dupont@email.com"
-                className="w-full pl-9 pr-3 py-2.5 bg-rovia-card border border-rovia-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                className="w-full pl-10 pr-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500 shadow-sm"
               />
-              <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
             </div>
           </div>
 
-          {/* Mot de passe */}
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Mot de passe *</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Mot de passe *</label>
               <div className="relative">
                 <input
                   type="password"
@@ -201,13 +194,13 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pl-9 pr-3 py-2.5 bg-rovia-card border border-rovia-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                  className="w-full pl-10 pr-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500 shadow-sm"
                 />
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
               </div>
             </div>
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1">Confirmation *</label>
+              <label className="block text-xs font-bold text-slate-700 mb-1">Confirmation *</label>
               <div className="relative">
                 <input
                   type="password"
@@ -215,16 +208,16 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pl-9 pr-3 py-2.5 bg-rovia-card border border-rovia-border rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-500"
+                  className="w-full pl-10 pr-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-rose-500 shadow-sm"
                 />
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3 top-3" />
+                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
               </div>
             </div>
           </div>
 
           <button
             type="submit"
-            className="w-full mt-4 py-3 bg-gradient-to-r from-cyan-500 to-rovia-electric hover:from-cyan-400 hover:to-sky-500 text-slate-950 font-bold text-sm rounded-xl shadow-lg shadow-cyan-500/20 transition flex items-center justify-center gap-2"
+            className="w-full mt-4 py-4 bg-rose-600 hover:bg-rose-700 text-white font-black text-sm rounded-2xl shadow-yango-elevated transition flex items-center justify-center gap-2"
           >
             <span>Continuer vers la vérification OTP</span>
             <ChevronRight className="w-4 h-4" />
@@ -233,17 +226,17 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
       ) : (
         /* STEP 2: OTP VERIFICATION */
         <form onSubmit={handleVerifyOtp} className="my-auto py-4 text-center">
-          <div className="w-14 h-14 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center text-cyan-400 mx-auto mb-4">
-            <ShieldCheck className="w-7 h-7" />
+          <div className="w-16 h-16 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 mx-auto mb-4 shadow-sm">
+            <ShieldCheck className="w-8 h-8" />
           </div>
 
-          <h2 className="text-lg font-bold text-white">Vérification de votre numéro</h2>
-          <p className="text-xs text-slate-400 mt-1">
-            Un code à 6 chiffres a été envoyé au <strong className="text-white">{countryCode} {phoneNumber}</strong>
+          <h2 className="text-lg font-black text-slate-900">Vérification de votre numéro</h2>
+          <p className="text-xs text-slate-500 mt-1 font-medium">
+            Code envoyé au <strong className="text-slate-900">{countryCode} {phoneNumber}</strong>
           </p>
 
-          <div className="my-3 p-2 bg-slate-900 border border-slate-800 rounded-lg inline-block text-[11px] text-cyan-300">
-            💡 Astuce démo : Saisissez <span className="font-bold underline">123456</span> pour valider instantanément
+          <div className="my-4 p-2.5 bg-slate-100 border border-slate-200 rounded-xl inline-block text-xs text-slate-700 font-medium">
+            💡 Astuce démo : Saisissez <span className="font-bold underline text-rose-600">123456</span> pour valider
           </div>
 
           {/* 6 Digit Inputs */}
@@ -256,7 +249,7 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
                 maxLength={1}
                 value={digit}
                 onChange={(e) => handleOtpChange(idx, e.target.value)}
-                className="w-11 h-12 text-center text-lg font-black bg-rovia-card border border-rovia-border rounded-xl text-white focus:outline-none focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20"
+                className="w-12 h-14 text-center text-xl font-black bg-white border-2 border-slate-200 rounded-2xl text-slate-900 focus:outline-none focus:border-rose-600 shadow-sm"
               />
             ))}
           </div>
@@ -264,7 +257,7 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full py-3 bg-gradient-to-r from-cyan-500 to-rovia-electric hover:from-cyan-400 hover:to-sky-500 text-slate-950 font-bold text-sm rounded-xl shadow-lg transition flex items-center justify-center gap-2 disabled:opacity-50"
+            className="w-full py-4 bg-rose-600 hover:bg-rose-700 text-white font-black text-sm rounded-2xl shadow-yango-elevated transition flex items-center justify-center gap-2 disabled:opacity-50"
           >
             {isSubmitting ? (
               <RefreshCw className="w-4 h-4 animate-spin" />
@@ -274,12 +267,12 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
             <span>Vérifier et créer mon compte</span>
           </button>
 
-          <p className="text-xs text-slate-500 mt-4">
-            Vous n&apos;avez pas reçu le code ?{" "}
+          <p className="text-xs text-slate-500 mt-4 font-medium">
+            Code non reçu ?{" "}
             <button
               type="button"
               onClick={() => setOtpCode(["1", "2", "3", "4", "5", "6"])}
-              className="text-cyan-400 hover:underline font-semibold"
+              className="text-rose-600 hover:underline font-bold"
             >
               Remplir automatiquement (Démo)
             </button>
@@ -288,10 +281,10 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
       )}
 
       {/* Footer */}
-      <div className="text-center pb-2 pt-4 border-t border-slate-800/80">
-        <p className="text-xs text-slate-400">
+      <div className="text-center pb-4 pt-4 border-t border-slate-200">
+        <p className="text-xs text-slate-500 font-medium">
           Vous avez déjà un compte ?{" "}
-          <button onClick={onGoToLogin} className="text-cyan-400 font-bold hover:underline">
+          <button onClick={onGoToLogin} className="text-rose-600 font-bold hover:underline">
             Se connecter
           </button>
         </p>

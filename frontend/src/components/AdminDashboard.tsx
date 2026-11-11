@@ -23,7 +23,6 @@ interface PendingMechanic {
 export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<"mechanics" | "interventions" | "finance">("mechanics");
 
-  // Sample pending mechanics to demonstrate administrative approval
   const [mechanics, setMechanics] = useState<PendingMechanic[]>([
     {
       id: "mech-1",
@@ -71,76 +70,76 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#0B131E] p-6 max-w-6xl mx-auto">
+    <div className="min-h-screen bg-slate-50 p-6 max-w-6xl mx-auto">
       {/* Top Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b border-slate-800 gap-4">
+      <div className="flex flex-col md:flex-row md:items-center justify-between pb-6 border-b border-slate-200 gap-4">
         <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-            <Shield className="w-5 h-5" />
+          <div className="w-11 h-11 rounded-2xl bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600 shadow-sm">
+            <Shield className="w-6 h-6" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h1 className="text-xl font-bold text-white">Tableau de bord Administrateur</h1>
-              <span className="text-[10px] font-bold uppercase bg-indigo-500/20 text-indigo-300 px-2 py-0.5 rounded border border-indigo-500/30">
+              <h1 className="text-xl font-black text-slate-900">Tableau de bord Administrateur</h1>
+              <span className="text-[10px] font-bold uppercase bg-indigo-100 text-indigo-800 px-2 py-0.5 rounded-full">
                 Super Admin
               </span>
             </div>
-            <p className="text-xs text-slate-400">Gestion centrale, validation obligatoire &amp; conformité ROVIA</p>
+            <p className="text-xs text-slate-500 font-medium">Contrôle central, vérification obligatoire &amp; conformité ROVIA</p>
           </div>
         </div>
 
         <button
           onClick={onLogout}
-          className="text-xs text-slate-400 hover:text-white px-4 py-2 bg-slate-900 rounded-lg border border-slate-800 transition self-start md:self-auto"
+          className="text-xs font-bold text-slate-700 hover:text-slate-900 px-4 py-2 bg-white rounded-xl border border-slate-200 shadow-sm transition"
         >
-          Déconnexion Admin
+          Déconnexion
         </button>
       </div>
 
       {notification && (
-        <div className="mt-4 p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl text-emerald-300 text-xs flex items-center gap-2">
-          <CheckCircle2 className="w-4 h-4" />
+        <div className="mt-4 p-3.5 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-800 text-xs font-bold flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
           <span>{notification}</span>
         </div>
       )}
 
       {/* Metrics Row */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-6">
-        <div className="p-4 bg-rovia-card border border-rovia-border rounded-xl">
-          <p className="text-[11px] text-slate-400 font-semibold uppercase">Mécaniciens en attente</p>
-          <p className="text-2xl font-black text-amber-400 mt-1">
+        <div className="p-5 bg-white border border-slate-200/80 rounded-2xl shadow-yango">
+          <p className="text-[11px] text-slate-500 font-bold uppercase">Mécaniciens en attente</p>
+          <p className="text-2xl font-black text-amber-600 mt-1">
             {mechanics.filter((m) => m.status === "PENDING").length}
           </p>
-          <span className="text-[10px] text-slate-500">Examen des justificatifs requis</span>
+          <span className="text-[10px] text-slate-400 font-medium">Validation requise</span>
         </div>
 
-        <div className="p-4 bg-rovia-card border border-rovia-border rounded-xl">
-          <p className="text-[11px] text-slate-400 font-semibold uppercase">Mécaniciens validés</p>
-          <p className="text-2xl font-black text-emerald-400 mt-1">14</p>
-          <span className="text-[10px] text-emerald-500">Autorisés à intervenir</span>
+        <div className="p-5 bg-white border border-slate-200/80 rounded-2xl shadow-yango">
+          <p className="text-[11px] text-slate-500 font-bold uppercase">Mécaniciens validés</p>
+          <p className="text-2xl font-black text-emerald-600 mt-1">14</p>
+          <span className="text-[10px] text-emerald-600 font-medium">Actifs sur la carte</span>
         </div>
 
-        <div className="p-4 bg-rovia-card border border-rovia-border rounded-xl">
-          <p className="text-[11px] text-slate-400 font-semibold uppercase">Interventions ce mois</p>
-          <p className="text-2xl font-black text-cyan-400 mt-1">182</p>
-          <span className="text-[10px] text-slate-500">Taux de résolution 98.4%</span>
+        <div className="p-5 bg-white border border-slate-200/80 rounded-2xl shadow-yango">
+          <p className="text-[11px] text-slate-500 font-bold uppercase">Interventions ce mois</p>
+          <p className="text-2xl font-black text-blue-600 mt-1">182</p>
+          <span className="text-[10px] text-slate-400 font-medium">Taux de succès 98.4%</span>
         </div>
 
-        <div className="p-4 bg-rovia-card border border-rovia-border rounded-xl">
-          <p className="text-[11px] text-slate-400 font-semibold uppercase">Taux de commission</p>
-          <p className="text-2xl font-black text-indigo-400 mt-1">{commissionRate}%</p>
-          <span className="text-[10px] text-slate-500">Configuré par l&apos;admin</span>
+        <div className="p-5 bg-white border border-slate-200/80 rounded-2xl shadow-yango">
+          <p className="text-[11px] text-slate-500 font-bold uppercase">Taux de commission</p>
+          <p className="text-2xl font-black text-slate-900 mt-1">{commissionRate}%</p>
+          <span className="text-[10px] text-slate-400 font-medium">Automatique</span>
         </div>
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex gap-2 mt-8 border-b border-slate-800 pb-2">
+      <div className="flex gap-2 mt-8 border-b border-slate-200 pb-2">
         <button
           onClick={() => setActiveTab("mechanics")}
-          className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold transition ${
+          className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black transition ${
             activeTab === "mechanics"
-              ? "bg-rovia-electric text-white"
-              : "text-slate-400 hover:text-white"
+              ? "bg-slate-900 text-white shadow-sm"
+              : "text-slate-600 hover:text-slate-900"
           }`}
         >
           <Wrench className="w-3.5 h-3.5" />
@@ -149,10 +148,10 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
 
         <button
           onClick={() => setActiveTab("interventions")}
-          className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold transition ${
+          className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black transition ${
             activeTab === "interventions"
-              ? "bg-rovia-electric text-white"
-              : "text-slate-400 hover:text-white"
+              ? "bg-slate-900 text-white shadow-sm"
+              : "text-slate-600 hover:text-slate-900"
           }`}
         >
           <Activity className="w-3.5 h-3.5" />
@@ -161,10 +160,10 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
 
         <button
           onClick={() => setActiveTab("finance")}
-          className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-bold transition ${
+          className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black transition ${
             activeTab === "finance"
-              ? "bg-rovia-electric text-white"
-              : "text-slate-400 hover:text-white"
+              ? "bg-slate-900 text-white shadow-sm"
+              : "text-slate-600 hover:text-slate-900"
           }`}
         >
           <DollarSign className="w-3.5 h-3.5" />
@@ -172,15 +171,15 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
         </button>
       </div>
 
-      {/* TAB CONTENT: MECHANICS VALIDATION */}
+      {/* TAB CONTENT: MECHANICS */}
       {activeTab === "mechanics" && (
         <div className="mt-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-white uppercase tracking-wider">
-              Dossiers des mécaniciens inscrits
+            <h2 className="text-xs font-black text-slate-500 uppercase tracking-wider">
+              Dossiers des artisans inscrits
             </h2>
-            <span className="text-xs text-slate-400">
-              Règle : Seul l&apos;admin peut approuver l&apos;accès à la plateforme
+            <span className="text-xs text-slate-500 font-medium">
+              Règle : Seul l&apos;admin peut autoriser un mécanicien à exercer
             </span>
           </div>
 
@@ -188,76 +187,72 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
             {mechanics.map((mech) => (
               <div
                 key={mech.id}
-                className="p-5 bg-rovia-card border border-rovia-border rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4"
+                className="p-5 bg-white border border-slate-200/80 rounded-3xl shadow-yango flex flex-col md:flex-row md:items-center justify-between gap-4"
               >
                 <div className="space-y-2">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-base font-bold text-white">{mech.name}</h3>
-                    <span className="text-xs text-slate-400 font-medium">({mech.businessName})</span>
+                    <h3 className="text-base font-black text-slate-900">{mech.name}</h3>
+                    <span className="text-xs text-slate-500 font-medium">({mech.businessName})</span>
                     {mech.status === "PENDING" && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                        En attente de validation
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200">
+                        En attente
                       </span>
                     )}
                     {mech.status === "APPROVED" && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
-                        Approuvé &amp; Actif
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        Approuvé
                       </span>
                     )}
                     {mech.status === "REJECTED" && (
-                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-500/10 text-rose-400 border border-rose-500/30">
+                      <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200">
                         Refusé
                       </span>
                     )}
                   </div>
 
-                  <p className="text-xs text-slate-400">
-                    📞 {mech.phone} • 📍 Zone : <strong className="text-slate-300">{mech.zone}</strong> • {mech.experience} ans d&apos;expérience
+                  <p className="text-xs text-slate-600 font-medium">
+                    📞 {mech.phone} • 📍 Zone : <strong className="text-slate-900">{mech.zone}</strong> • {mech.experience} ans d&apos;expérience
                   </p>
 
                   <div className="flex flex-wrap gap-1.5 pt-1">
                     {mech.specialties.map((s) => (
-                      <span key={s} className="text-[10px] bg-slate-900 text-slate-300 px-2 py-0.5 rounded border border-slate-800">
+                      <span key={s} className="text-[10px] font-bold bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full">
                         {s}
                       </span>
                     ))}
                   </div>
 
-                  {/* Documents inspection links */}
-                  <div className="flex items-center gap-3 pt-2 text-xs">
-                    <span className="text-slate-400 flex items-center gap-1">
-                      <FileText className="w-3.5 h-3.5 text-cyan-400" />
-                      Pièce d&apos;identité : <strong className="text-cyan-300 underline">{mech.idDocument}</strong>
+                  <div className="flex items-center gap-4 pt-2 text-xs font-semibold">
+                    <span className="text-slate-500 flex items-center gap-1">
+                      <FileText className="w-3.5 h-3.5 text-blue-600" />
+                      CNI : <strong className="text-blue-700 underline">{mech.idDocument}</strong>
                     </span>
-                    <span className="text-slate-400 flex items-center gap-1">
-                      <FileText className="w-3.5 h-3.5 text-rovia-orange" />
-                      Attestation : <strong className="text-orange-300 underline">{mech.licenseDocument}</strong>
+                    <span className="text-slate-500 flex items-center gap-1">
+                      <FileText className="w-3.5 h-3.5 text-rose-600" />
+                      Attestation : <strong className="text-rose-700 underline">{mech.licenseDocument}</strong>
                     </span>
                   </div>
                 </div>
 
-                {/* Actions */}
                 <div className="flex items-center gap-2 self-end md:self-center">
                   {mech.status === "PENDING" ? (
                     <>
                       <button
                         onClick={() => handleReject(mech.id, mech.name)}
-                        className="px-3.5 py-2 bg-rose-500/10 hover:bg-rose-500 text-rose-300 hover:text-white text-xs font-bold rounded-lg border border-rose-500/30 transition flex items-center gap-1.5"
+                        className="px-4 py-2.5 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold rounded-xl transition"
                       >
-                        <XCircle className="w-4 h-4" />
-                        <span>Refuser</span>
+                        Refuser
                       </button>
 
                       <button
                         onClick={() => handleApprove(mech.id, mech.name)}
-                        className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-bold rounded-lg shadow-md transition flex items-center gap-1.5"
+                        className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl shadow-sm transition"
                       >
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>Approuver le profil</span>
+                        Approuver
                       </button>
                     </>
                   ) : (
-                    <span className="text-xs text-slate-500 italic">Décision enregistrée</span>
+                    <span className="text-xs text-slate-400 italic font-medium">Statut validé</span>
                   )}
                 </div>
               </div>
@@ -266,59 +261,57 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
         </div>
       )}
 
-      {/* TAB CONTENT: DIRECT INTERVENTIONS */}
+      {/* TAB CONTENT: INTERVENTIONS */}
       {activeTab === "interventions" && (
-        <div className="mt-6 p-5 bg-rovia-card border border-rovia-border rounded-xl space-y-4">
-          <h2 className="text-sm font-bold text-white uppercase tracking-wider">
-            Interventions en cours sur le réseau
+        <div className="mt-6 p-6 bg-white border border-slate-200 rounded-3xl shadow-yango space-y-4">
+          <h2 className="text-xs font-black text-slate-400 uppercase tracking-wider">
+            Interventions en cours sur la carte
           </h2>
 
-          <div className="space-y-3">
-            <div className="p-4 bg-slate-950 rounded-xl border border-slate-800 flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
-                  <p className="text-sm font-bold text-white">Panne Moteur (Toyota Corolla) - Cocody St-Jean</p>
-                </div>
-                <p className="text-xs text-slate-400 mt-1">
-                  Client : Jean Dupont • Mécanicien assigné : Mamadou Koné • Arrivée dans 4 min
-                </p>
+          <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+                <p className="text-sm font-bold text-slate-900">Panne Moteur (Toyota Corolla) - Cocody St-Jean</p>
               </div>
-              <span className="text-xs font-semibold px-2.5 py-1 bg-rovia-electric/20 text-cyan-300 border border-rovia-electric/30 rounded-lg">
-                En route (GPS actif)
-              </span>
+              <p className="text-xs text-slate-500 mt-1 font-medium">
+                Client : Jean Dupont • Mécanicien assigné : Mamadou Koné • Arrivée dans 3 min
+              </p>
             </div>
+            <span className="text-xs font-bold px-3 py-1 bg-blue-50 text-blue-700 rounded-full border border-blue-200">
+              GPS Actif • 850 m
+            </span>
           </div>
         </div>
       )}
 
       {/* TAB CONTENT: FINANCE */}
       {activeTab === "finance" && (
-        <div className="mt-6 p-5 bg-rovia-card border border-rovia-border rounded-xl space-y-4">
-          <h2 className="text-sm font-bold text-white uppercase tracking-wider">
+        <div className="mt-6 p-6 bg-white border border-slate-200 rounded-3xl shadow-yango space-y-4">
+          <h2 className="text-xs font-black text-slate-400 uppercase tracking-wider">
             Configuration financière de la plateforme
           </h2>
 
           <div className="max-w-md space-y-3">
-            <label className="block text-xs font-semibold text-slate-300">
-              Taux de commission sur les dépannages (%)
+            <label className="block text-xs font-bold text-slate-700">
+              Taux de commission sur chaque dépannage (%)
             </label>
             <div className="flex gap-3">
               <input
                 type="number"
                 value={commissionRate}
                 onChange={(e) => setCommissionRate(Number(e.target.value))}
-                className="px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-sm text-white focus:outline-none focus:border-indigo-500 w-32"
+                className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:border-slate-900 w-32"
               />
               <button
                 onClick={() => alert(`Taux de commission mis à jour à ${commissionRate}% !`)}
-                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs rounded-lg transition"
+                className="px-4 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition"
               >
                 Enregistrer la commission
               </button>
             </div>
-            <p className="text-[11px] text-slate-500">
-              La commission est automatiquement prélevée sur chaque facture réglée par Mobile Money ou carte bancaire.
+            <p className="text-xs text-slate-400 font-medium">
+              Prélevé automatiquement sur chaque règlement effectué via Wave, Orange Money ou Carte Bancaire.
             </p>
           </div>
         </div>

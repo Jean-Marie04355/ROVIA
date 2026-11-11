@@ -10,36 +10,36 @@ const config: Config = {
     extend: {
       colors: {
         rovia: {
-          night: "#101B2A",
-          darker: "#0B131E",
-          card: "#162338",
-          border: "#203452",
-          electric: "#247BCE",
-          cyan: "#38BDF8",
-          orange: "#F28A38",
-          amber: "#F59E0B",
-          emerald: "#10B981",
-          rose: "#EF4444"
+          red: "#E11D48",
+          coral: "#F43F5E",
+          orange: "#F97316",
+          blue: "#2563EB",
+          sky: "#0284C7",
+          dark: "#0F172A",
+          muted: "#64748B",
+          light: "#F8FAFC",
+          card: "#FFFFFF",
+          border: "#E2E8F0",
         },
       },
-      fontFamily: {
-        sans: ["var(--font-inter)", "system-ui", "sans-serif"],
-      },
-      animation: {
-        "pulse-slow": "pulse 3s cubic-bezier(0.4, 0, 0.6, 1) infinite",
-        "ping-slow": "ping 2s cubic-bezier(0, 0, 0.2, 1) infinite",
-        "radar-scan": "radar 4s linear infinite",
-        "float": "float 3s ease-in-out infinite",
+      boxShadow: {
+        yango: "0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04)",
+        "yango-elevated": "0 20px 35px -10px rgba(15, 23, 42, 0.14), 0 10px 15px -8px rgba(15, 23, 42, 0.08)",
+        "yango-sheet": "0 -10px 30px -5px rgba(15, 23, 42, 0.12)",
       },
       keyframes: {
-        radar: {
-          "0%": { transform: "rotate(0deg)" },
-          "100%": { transform: "rotate(360deg)" },
+        pulseGlow: {
+          "0%, 100%": { transform: "scale(1)", opacity: "0.9" },
+          "50%": { transform: "scale(1.3)", opacity: "0.2" },
         },
-        float: {
-          "0%, 100%": { transform: "translateY(0)" },
-          "50%": { transform: "translateY(-6px)" },
+        driveRoute: {
+          "0%": { strokeDashoffset: "100" },
+          "100%": { strokeDashoffset: "0" },
         },
+      },
+      animation: {
+        "pulse-glow": "pulseGlow 2s infinite ease-in-out",
+        "drive-route": "driveRoute 3s linear infinite",
       },
     },
   },
