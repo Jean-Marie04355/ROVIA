@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import dynamic from "next/dynamic";
 import { fetchNearbyMechanics, fetchClientProfile, updateClientAddress, reverseGeocode } from "@/lib/api";
 import { 
   Wrench, 
@@ -214,6 +215,16 @@ function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: num
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
   return R * c;
 }
+
+const RoviaRealMap = dynamic(() => import("@/components/RoviaRealMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="w-full h-[640px] flex flex-col items-center justify-center bg-slate-100 rounded-3xl text-slate-400 gap-2 border border-slate-200">
+      <div className="w-8 h-8 border-3 border-[#247BCE] border-t-transparent rounded-full animate-spin"></div>
+      <span className="text-xs font-bold text-slate-600">Chargement de la carte réelle OpenStreetMap...</span>
+    </div>
+  ),
+});
 
 export default function RoviaClientHome({ clientName, onStartRequest, onLogout }: RoviaClientHomeProps) {
   const [activeTab, setActiveTab] = useState<"home" | "requests" | "messages" | "profile">("home");
@@ -1409,70 +1420,39 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                 </span>
               </div>
 
-              {/* Interactive Vector Map with Real Pins */}
-              <div className="relative w-full h-[640px] bg-slate-100 rounded-3xl border border-slate-200/80 shadow-yango-elevated overflow-hidden yango-map-bg">
-                <svg className="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg">
-                  <path d="M -50,420 Q 300,340 600,440 T 1300,380 L 1300,640 L -50,640 Z" fill="#E0F2FE" opacity="0.9" />
-                  <path d="M -50,120 L 900,450" stroke="#FFFFFF" strokeWidth="26" strokeLinecap="round" />
-                  <path d="M -50,120 L 900,450" stroke="#CBD5E1" strokeWidth="16" strokeLinecap="round" />
-                  <path d="M 450,-50 L 300,650" stroke="#FFFFFF" strokeWidth="24" strokeLinecap="round" />
-                  <path d="M 450,-50 L 300,650" stroke="#CBD5E1" strokeWidth="14" strokeLinecap="round" />
-                </svg>
-
-                {/* Accuracy Circle around Client */}
-                <div className="absolute top-[48%] left-[52%] -translate-x-1/2 -translate-y-1/2 w-44 h-44 rounded-full border border-blue-400/40 bg-blue-500/10 pointer-events-none" />
-
-                {/* Client Pin */}
-                <div className="absolute top-[48%] left-[52%] -translate-x-1/2 -translate-y-1/2 z-10 flex flex-col items-center">
-                  <div className="relative flex items-center justify-center">
-                    <div className="w-12 h-12 rounded-full bg-[#247BCE]/30 animate-pulse-glow" />
-                    <div className="absolute w-5 h-5 rounded-full bg-[#247BCE] border-2 border-white shadow-lg" />
-                  </div>
-                  <div className="mt-1 bg-[#101B2A] text-white px-3 py-1 rounded-full shadow-yango text-xs font-bold flex items-center gap-1.5 border border-slate-700">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                    <span>Votre véhicule en panne</span>
-                  </div>
-                </div>
-
-                {/* Mechanic Pins */}
-                {nearbyMechanics.map((m, idx) => (
-                  <div
-                    key={m.id}
-                    className="absolute flex flex-col items-center cursor-pointer group animate-float"
-                    style={{ top: idx === 0 ? "32%" : "42%", left: idx === 0 ? "40%" : "72%" }}
-                    onClick={() => setSelectedMechanic(m)}
-                  >
-                    <div className="bg-white px-2.5 py-1 rounded-full shadow-md border border-slate-200 text-xs font-bold text-slate-900 flex items-center gap-1.5 mb-1 group-hover:scale-105 transition">
-                      <span className="text-amber-500">★ {m.rating}</span>
-                      <span>• {m.name.split(" ")[0]} ({m.distance})</span>
-                    </div>
-                    <div className="w-11 h-11 rounded-2xl bg-[#101B2A] text-white flex items-center justify-center shadow-yango-elevated border-2 border-white">
-                      <Wrench className="w-5 h-5 text-[#F28A38]" />
-                    </div>
-                  </div>
-                ))}
+              {/* Real Interactive OpenStreetMap with Leaflet */}
+              <div className="relative w-full h-[640px] bg-slate-100 rounded-3xl border border-slate-200/80 shadow-yango-elevated overflow-hidden">
+                <RoviaRealMap
+                  clientCoords={clientCoords}
+                  clientAddress={currentAddress}
+                  mechanics={nearbyMechanics}
+                  selectedMechanic={selectedMechanic}
+                  onSelectMechanic={(mech) => setSelectedMechanic(mech)}
+                  height="100%"
+                  showRoute={true}
+                />
 
                 {/* Floating Bottom Card */}
-                <div className="absolute bottom-6 inset-x-6 bg-white/95 backdrop-blur-md rounded-2xl p-4 shadow-yango-elevated border border-slate-200 flex items-center justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="w-12 h-12 rounded-xl bg-orange-50 text-[#F28A38] flex items-center justify-center font-bold text-xl">
+                <div className="absolute bottom-6 inset-x-6 z-20 bg-white/95 backdrop-blur-md rounded-2xl p-4 shadow-yango-elevated border border-slate-200 flex items-center justify-between">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-12 h-12 rounded-xl bg-orange-50 text-[#F28A38] flex items-center justify-center font-bold text-xl flex-shrink-0">
                       ⚡
                     </div>
-                    <div>
-                      <h4 className="text-sm font-black text-[#101B2A]">
+                    <div className="min-w-0 truncate">
+                      <h4 className="text-sm font-black text-[#101B2A] truncate">
                         Prise en charge d&apos;urgence prête
                       </h4>
-                      <p className="text-xs text-slate-500">
-                        Position GPS : <strong className="text-slate-900">{currentAddress}</strong>
+                      <p className="text-xs text-slate-500 truncate">
+                        Position : <strong className="text-slate-900">{currentAddress}</strong>
                       </p>
                     </div>
                   </div>
 
                   <button
                     onClick={() => onStartRequest(selectedVehicleType, selectedVehicle, { lat: clientCoords.lat, lng: clientCoords.lng, address: currentAddress })}
-                    className="py-3 px-6 bg-[#247BCE] hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow-md flex items-center gap-2 transition cursor-pointer active:scale-95"
+                    className="py-3 px-5 bg-[#247BCE] hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow-md flex items-center gap-2 transition cursor-pointer active:scale-95 flex-shrink-0 ml-3"
                   >
-                    <span>Commander maintenant</span>
+                    <span>Commander</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>

@@ -1,8 +1,14 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import dynamic from "next/dynamic";
 import RoviaClientHome from "@/components/RoviaClientHome";
 import { createBreakdownRequest, submitReview, fetchClientProfile, reverseGeocode } from "@/lib/api";
+
+const RoviaRealMap = dynamic(() => import("@/components/RoviaRealMap"), {
+  ssr: false,
+  loading: () => <div className="w-full h-full bg-slate-200 animate-pulse" />,
+});
 import { 
   Navigation, 
   MapPin, 
@@ -217,63 +223,40 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
 
   return (
     <div className="relative w-full h-screen overflow-hidden bg-slate-100 flex flex-col font-sans select-none">
-      {/* FULLSCREEN VECTOR MAP */}
-      <div className="absolute inset-0 z-0 yango-map-bg overflow-hidden">
-        <svg className="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg">
-          <path d="M -50,600 Q 300,520 600,620 T 1300,560 L 1300,800 L -50,800 Z" fill="#E0F2FE" opacity="0.8" />
-          <path d="M -50,150 L 1200,650" stroke="#FFFFFF" strokeWidth="26" strokeLinecap="round" />
-          <path d="M -50,150 L 1200,650" stroke="#CBD5E1" strokeWidth="16" strokeLinecap="round" />
-          <path d="M 600,-50 L 400,800" stroke="#FFFFFF" strokeWidth="24" strokeLinecap="round" />
-          <path d="M 600,-50 L 400,800" stroke="#CBD5E1" strokeWidth="14" strokeLinecap="round" />
-
-          {(stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION") && (
-            <>
-              <path
-                d={`M ${mechanicPosition.x * 12},${mechanicPosition.y * 8} Q ${(mechanicPosition.x + clientPosition.x) * 6},${(mechanicPosition.y + clientPosition.y) * 4} ${clientPosition.x * 12},${clientPosition.y * 8}`}
-                fill="none"
-                stroke="#247BCE"
-                strokeWidth="8"
-                strokeLinecap="round"
-                opacity="0.3"
-              />
-              <path
-                d={`M ${mechanicPosition.x * 12},${mechanicPosition.y * 8} Q ${(mechanicPosition.x + clientPosition.x) * 6},${(mechanicPosition.y + clientPosition.y) * 4} ${clientPosition.x * 12},${clientPosition.y * 8}`}
-                fill="none"
-                stroke="#247BCE"
-                strokeWidth="5"
-                strokeLinecap="round"
-              />
-            </>
-          )}
-        </svg>
-
-        {/* Client Pin */}
-        <div className="absolute top-[45%] left-[55%] -translate-x-1/2 -translate-y-1/2 z-10 flex flex-col items-center">
-          <div className="relative flex items-center justify-center">
-            <div className="w-6 h-6 rounded-full bg-[#247BCE]/30 animate-pulse-glow" />
-            <div className="absolute w-4 h-4 rounded-full bg-[#247BCE] border-2 border-white shadow-lg" />
-          </div>
-          <div className="mt-1 bg-[#101B2A] text-white px-2.5 py-1 rounded-full shadow-yango text-[11px] font-bold flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-            <span>Votre véhicule</span>
-          </div>
-        </div>
-
-        {/* Mechanic moving marker */}
-        {(stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION") && (
-          <div
-            className="absolute z-20 flex flex-col items-center transition-all duration-1000 ease-linear"
-            style={{ top: `${mechanicPosition.y}%`, left: `${mechanicPosition.x}%` }}
-          >
-            <div className="bg-[#101B2A] text-white px-2.5 py-0.5 rounded-full shadow-yango text-[11px] font-black flex items-center gap-1 mb-1 border border-slate-700">
-              <span className="text-[#F28A38]">Mamadou</span>
-              <span className="text-slate-400 font-normal">({distanceKm} km)</span>
-            </div>
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-[#247BCE] to-[#101B2A] text-white flex items-center justify-center shadow-yango-elevated border-2 border-white">
-              <Navigation className="w-5 h-5 -rotate-45" />
-            </div>
-          </div>
-        )}
+      {/* REAL OPENSTREETMAP LEAFLET MAP */}
+      <div className="absolute inset-0 z-0 overflow-hidden">
+        <RoviaRealMap
+          clientCoords={exactCoords}
+          clientAddress={pickupAddress}
+          mechanics={[
+            {
+              id: "mech-live",
+              name: "Mamadou Koné",
+              businessName: "Atelier Dépannage Pro",
+              rating: 4.9,
+              lat: stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION"
+                ? exactCoords.lat + (stage === "EN_ROUTE" ? 0.007 : 0.0005)
+                : exactCoords.lat + 0.012,
+              lng: stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION"
+                ? exactCoords.lng + (stage === "EN_ROUTE" ? 0.005 : 0.0005)
+                : exactCoords.lng + 0.009,
+              distance: `${distanceKm} km`,
+              eta: `${etaMinutes} min`,
+            },
+          ]}
+          selectedMechanic={{
+            id: "mech-live",
+            name: "Mamadou Koné",
+            businessName: "Atelier Dépannage Pro",
+            rating: 4.9,
+            lat: exactCoords.lat + (stage === "EN_ROUTE" ? 0.007 : 0.0005),
+            lng: exactCoords.lng + (stage === "EN_ROUTE" ? 0.005 : 0.0005),
+            distance: `${distanceKm} km`,
+            eta: `${etaMinutes} min`,
+          }}
+          showRoute={stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION"}
+          height="100%"
+        />
       </div>
 
       {/* TOP HEADER */}
