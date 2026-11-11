@@ -1,11 +1,21 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
+    const { searchParams } = new URL(request.url);
+    const status = searchParams.get("status");
+
     const requests = await prisma.breakdownRequest.findMany({
+      where: status ? { status } : undefined,
       include: {
-        client: { include: { user: true } },
+        client: {
+          include: {
+            user: true,
+            vehicles: true,
+          },
+        },
+        vehicle: true,
         intervention: {
           include: {
             mechanic: { include: { user: true } },
@@ -16,6 +26,7 @@ export async function GET() {
       },
       orderBy: { createdAt: "desc" },
     });
+
     return NextResponse.json({ success: true, data: requests });
   } catch (error) {
     return NextResponse.json(
@@ -28,21 +39,81 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { clientId, breakdownType, description, latitude, longitude, addressText } = body;
+    const { breakdownType, description, latitude, longitude, addressText, vehicleName } = body;
+
+    // Retrieve or default to Jean-Marie client profile
+    let clientProfile = await prisma.clientProfile.findFirst({
+      include: { user: true, vehicles: true },
+    });
+
+    if (!clientProfile) {
+      const newUser = await prisma.user.create({
+        data: {
+          role: "CLIENT",
+          phone: "+2250748921100",
+          phoneVerified: true,
+          firstName: "Jean-Marie",
+          lastName: "Kouassi",
+          passwordHash: "secure_pass_123",
+          clientProfile: {
+            create: {
+              address: addressText || "Cocody Riviera Golf, Abidjan",
+            },
+          },
+        },
+        include: { clientProfile: true },
+      });
+      clientProfile = newUser.clientProfile;
+    }
+
+    if (!clientProfile) {
+      return NextResponse.json({ error: "Profil client introuvable." }, { status: 400 });
+    }
+
+    // Vehicle
+    let vehicle = clientProfile.vehicles?.[0];
 
     const newRequest = await prisma.breakdownRequest.create({
       data: {
-        clientId,
-        breakdownType,
-        description: description || "Demande d'intervention d'urgence",
-        latitude: Number(latitude) || 5.3484,
-        longitude: Number(longitude) || -4.0156,
-        addressText: addressText || "Abidjan, Côte d'Ivoire",
+        clientId: clientProfile.id,
+        vehicleId: vehicle?.id || null,
+        breakdownType: breakdownType || "Panne générale",
+        description: description || `Panne signalée pour véhicule : ${vehicleName || "Véhicule"}`,
+        latitude: Number(latitude) || 5.3491,
+        longitude: Number(longitude) || -4.0182,
+        addressText: addressText || "Cocody Riviera Golf, Abidjan",
         status: "SEARCHING",
+      },
+      include: {
+        client: { include: { user: true } },
+        vehicle: true,
       },
     });
 
     return NextResponse.json({ success: true, data: newRequest }, { status: 201 });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Erreur serveur" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const body = await request.json();
+    const { requestId, status } = body;
+
+    if (!requestId) {
+      return NextResponse.json({ error: "requestId requis." }, { status: 400 });
+    }
+
+    const updated = await prisma.breakdownRequest.update({
+      where: { id: requestId },
+      data: { status },
+    });
+
+    return NextResponse.json({ success: true, data: updated });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Erreur serveur" },

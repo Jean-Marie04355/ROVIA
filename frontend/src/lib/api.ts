@@ -1,0 +1,162 @@
+// API Client for ROVIA Frontend <-> Backend SQLite API
+
+const getApiBase = () => {
+  if (typeof window !== "undefined") {
+    // In browser, relative path works with Next.js rewrites avoiding any CORS issues
+    return "";
+  }
+  return process.env.NEXT_PUBLIC_API_URL || "http://localhost:3001";
+};
+
+export async function fetchNearbyMechanics() {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/mechanics?approved=true`, {
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.success ? json.data : null;
+  } catch (error) {
+    console.warn("fetchNearbyMechanics fallback:", error);
+    return null;
+  }
+}
+
+export async function updateMechanicAvailability(mechanicId: string, isAvailable: boolean) {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/mechanics`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mechanicId, isAvailable }),
+    });
+    return await res.json();
+  } catch (error) {
+    console.warn("updateMechanicAvailability error:", error);
+    return null;
+  }
+}
+
+export async function createBreakdownRequest(data: {
+  breakdownType: string;
+  description: string;
+  latitude: number;
+  longitude: number;
+  addressText: string;
+  vehicleName: string;
+}) {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/requests`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return await res.json();
+  } catch (error) {
+    console.warn("createBreakdownRequest error:", error);
+    return null;
+  }
+}
+
+export async function fetchBreakdownRequests(status?: string) {
+  try {
+    const base = getApiBase();
+    const url = status
+      ? `${base}/api/requests?status=${status}`
+      : `${base}/api/requests`;
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.success ? json.data : null;
+  } catch (error) {
+    console.warn("fetchBreakdownRequests error:", error);
+    return null;
+  }
+}
+
+export async function acceptBreakdownRequest(requestId: string, mechanicId?: string) {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/interventions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ requestId, mechanicId }),
+    });
+    return await res.json();
+  } catch (error) {
+    console.warn("acceptBreakdownRequest error:", error);
+    return null;
+  }
+}
+
+export async function updateInterventionStep(data: {
+  interventionId: string;
+  step: number;
+  status?: string;
+  quoteAmount?: number;
+  completePayment?: boolean;
+}) {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/interventions`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return await res.json();
+  } catch (error) {
+    console.warn("updateInterventionStep error:", error);
+    return null;
+  }
+}
+
+export async function fetchMechanicStats(mechanicId?: string) {
+  try {
+    const base = getApiBase();
+    const url = mechanicId
+      ? `${base}/api/stats?mechanicId=${mechanicId}`
+      : `${base}/api/stats`;
+    const res = await fetch(url, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.success ? json.data : null;
+  } catch (error) {
+    console.warn("fetchMechanicStats error:", error);
+    return null;
+  }
+}
+
+export async function fetchInterventionsList() {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/interventions`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.success ? json.data : null;
+  } catch (error) {
+    console.warn("fetchInterventionsList error:", error);
+    return null;
+  }
+}
+
+export async function submitReview(data: {
+  rating: number;
+  comment: string;
+  mechanicId?: string;
+  interventionId?: string;
+}) {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(data),
+    });
+    return await res.json();
+  } catch (error) {
+    console.warn("submitReview error:", error);
+    return null;
+  }
+}

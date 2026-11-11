@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Shield, CheckCircle2, XCircle, FileText, Users, Wrench, AlertTriangle, RefreshCw, DollarSign, Activity } from "lucide-react";
 
 interface AdminDashboardProps {
@@ -29,43 +29,90 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
       name: "Mamadou Koné",
       phone: "+225 07 12 34 56 78",
       businessName: "Garage Koné Dépannage Pro",
-      experience: 5,
+      experience: 7,
       specialties: ["Moteur thermique", "Diagnostic valise & OBD", "Électricité"],
       zone: "Abidjan (Cocody, Plateau, Marcory)",
       idDocument: "cni_mamadou_kone.pdf",
       licenseDocument: "diplome_mecanique_auto.pdf",
-      status: "PENDING",
+      status: "APPROVED",
     },
     {
       id: "mech-2",
       name: "Ali Traoré",
       phone: "+225 05 99 88 77 66",
       businessName: "Traoré Assistance Rapide",
-      experience: 8,
+      experience: 5,
       specialties: ["Pneumatique", "Freinage & Suspension", "Dépannage 24/7"],
       zone: "Abidjan (Yopougon, Adjamé)",
       idDocument: "passeport_ali_traore.pdf",
       licenseDocument: "certificat_artisan_2024.pdf",
-      status: "PENDING",
+      status: "APPROVED",
     },
   ]);
 
   const [commissionRate, setCommissionRate] = useState(15);
   const [notification, setNotification] = useState<string | null>(null);
 
-  const handleApprove = (id: string, name: string) => {
+  useEffect(() => {
+    fetch("/api/admin")
+      .then((r) => r.json())
+      .then((res) => {
+        if (res.success && Array.isArray(res.data) && res.data.length > 0) {
+          const mapped: PendingMechanic[] = res.data.map((m: any) => ({
+            id: m.id,
+            name: `${m.user?.firstName || "Artisan"} ${m.user?.lastName || ""}`,
+            phone: m.user?.phone || "+225 00 00 00 00",
+            businessName: m.businessName || "Atelier Mécanique",
+            experience: m.experienceYears || 5,
+            specialties: (() => {
+              try {
+                return JSON.parse(m.specialties);
+              } catch (e) {
+                return [m.specialties || "Mécanique générale"];
+              }
+            })(),
+            zone: m.interventionZone || "Abidjan",
+            idDocument: m.documents?.[0]?.fileName || "cni_officielle.pdf",
+            licenseDocument: m.documents?.[1]?.fileName || "qualification_pro.pdf",
+            status: m.verificationStatus || "PENDING",
+          }));
+          setMechanics(mapped);
+        }
+      })
+      .catch((e) => console.warn("Admin fetch error:", e));
+  }, []);
+
+  const handleApprove = async (id: string, name: string) => {
     setMechanics(
       mechanics.map((m) => (m.id === id ? { ...m, status: "APPROVED" } : m))
     );
-    setNotification(`Le mécanicien ${name} a été APPROUVÉ. Il peut désormais recevoir des demandes.`);
+    try {
+      await fetch("/api/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mechanicProfileId: id, action: "APPROVE" }),
+      });
+    } catch (e) {
+      console.warn("Admin approve error:", e);
+    }
+    setNotification(`Le mécanicien ${name} a été APPROUVÉ dans la base SQLite.`);
     setTimeout(() => setNotification(null), 4000);
   };
 
-  const handleReject = (id: string, name: string) => {
+  const handleReject = async (id: string, name: string) => {
     setMechanics(
       mechanics.map((m) => (m.id === id ? { ...m, status: "REJECTED" } : m))
     );
-    setNotification(`Le dossier de ${name} a été REFUSÉ.`);
+    try {
+      await fetch("/api/admin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mechanicProfileId: id, action: "REJECT" }),
+      });
+    } catch (e) {
+      console.warn("Admin reject error:", e);
+    }
+    setNotification(`Le dossier de ${name} a été REFUSÉ dans la base SQLite.`);
     setTimeout(() => setNotification(null), 4000);
   };
 

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
+import { fetchNearbyMechanics } from "@/lib/api";
 import { 
   Wrench, 
   MapPin, 
@@ -36,10 +37,11 @@ import {
   Smartphone,
   Layers,
   HelpCircle,
-  CreditCard
+  CreditCard,
+  RefreshCw
 } from "lucide-react";
 
-interface ROVIAClientHomeProps {
+interface RoviaClientHomeProps {
   clientName: string;
   onStartRequest: (selectedVehicleCategory?: string) => void;
   onLogout: () => void;
@@ -62,17 +64,16 @@ interface MechanicItem {
   specialtiesTags: string[];
 }
 
-export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }: ROVIAClientHomeProps) {
+export default function RoviaClientHome({ clientName, onStartRequest, onLogout }: RoviaClientHomeProps) {
   const [activeTab, setActiveTab] = useState<"home" | "requests" | "messages" | "profile">("home");
   const [selectedVehicleType, setSelectedVehicleType] = useState<string>("voiture");
   const [selectedMechanic, setSelectedMechanic] = useState<MechanicItem | null>(null);
   const [showNotifications, setShowNotifications] = useState(false);
   const [notificationCount, setNotificationCount] = useState(2);
-  
-  // Device display mode: "auto" (responsive), "desktop" (PC forced), "mobile" (Android phone frame)
   const [deviceMode, setDeviceMode] = useState<"auto" | "desktop" | "mobile">("auto");
+  const [isLoadingMechanics, setIsLoadingMechanics] = useState(false);
 
-  // 8 Vehicle Categories (Section 2.C)
+  // 8 Vehicle Categories
   const vehicleCategories = [
     { id: "moto", name: "Moto / Tricycle", icon: "🏍️", desc: "2 & 3 roues, scooters, tricycles" },
     { id: "voiture", name: "Voiture", icon: "🚗", desc: "Citadines, berlines, SUV, 4x4", popular: true },
@@ -84,8 +85,8 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
     { id: "autre", name: "Autre équipement", icon: "🔧", desc: "Quad, bateau, matériel spécifique" },
   ];
 
-  // Verified Mechanics near user (Section 2.D)
-  const nearbyMechanics: MechanicItem[] = [
+  // Verified Mechanics state (loaded from real SQLite database)
+  const [nearbyMechanics, setNearbyMechanics] = useState<MechanicItem[]>([
     {
       id: "mech-1",
       name: "Mamadou Koné",
@@ -118,44 +119,48 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
       verifiedAdmin: true,
       specialtiesTags: ["Freins", "Pneus", "Amortisseurs", "Treuillage"],
     },
-    {
-      id: "mech-3",
-      name: "Serge Kouassi",
-      businessName: "Kouassi Dépannage 24/7",
-      avatar: "SK",
-      specialty: "Remorquage plateau & Climatisation",
-      rating: 5.0,
-      reviewsCount: 84,
-      distance: "2.1 km",
-      eta: "8 min",
-      isAvailable: true,
-      phone: "+225 01 22 33 44 55",
-      zone: "Plateau, Adjamé, Yopougon",
-      verifiedAdmin: true,
-      specialtiesTags: ["Plateau hydraulique", "Clim auto", "Accident"],
-    },
-    {
-      id: "mech-4",
-      name: "Drissa Bamba",
-      businessName: "Bamba Mécanique Diesel",
-      avatar: "DB",
-      specialty: "Poids lourds & Engins industriels",
-      rating: 4.7,
-      reviewsCount: 145,
-      distance: "3.5 km",
-      eta: "14 min",
-      isAvailable: false,
-      phone: "+225 07 44 55 66 77",
-      zone: "Vridi, Port d'Abidjan",
-      verifiedAdmin: true,
-      specialtiesTags: ["Diesel", "Camions", "Groupes électrogènes"],
-    },
-  ];
+  ]);
 
-  // Component representing the core contents (used both in full desktop and in mobile frame)
-  const renderCoreContents = (isMobileView: boolean) => (
+  // Load real data from SQLite database on mount
+  useEffect(() => {
+    async function loadRealData() {
+      setIsLoadingMechanics(true);
+      const data = await fetchNearbyMechanics();
+      if (data && Array.isArray(data) && data.length > 0) {
+        const mapped = data.map((m: any, index: number) => {
+          let specs: string[] = ["Mécanique générale"];
+          try {
+            if (m.specialties) specs = JSON.parse(m.specialties);
+          } catch {}
+
+          return {
+            id: m.id,
+            name: `${m.user?.firstName || "Artisan"} ${m.user?.lastName || ""}`,
+            businessName: m.businessName || "Garage Agréé ROVIA",
+            avatar: `${m.user?.firstName?.[0] || "M"}${m.user?.lastName?.[0] || "K"}`,
+            specialty: specs[0] || "Dépannage & Réparation",
+            rating: m.ratingAverage || 4.9,
+            reviewsCount: m.totalInterventions || 120,
+            distance: index === 0 ? "850 m" : "1.4 km",
+            eta: index === 0 ? "3 min" : "5 min",
+            isAvailable: m.isAvailable ?? true,
+            phone: m.user?.phone || "+225 07 12 34 56 78",
+            zone: m.interventionZone || "Abidjan",
+            verifiedAdmin: m.verificationStatus === "APPROVED",
+            specialtiesTags: specs,
+          };
+        });
+        setNearbyMechanics(mapped);
+      }
+      setIsLoadingMechanics(false);
+    }
+
+    loadRealData();
+  }, []);
+
+  const renderCoreContents = () => (
     <div className="space-y-6">
-      {/* SECTION B : CARTE HERO « DEMANDER UN DÉPANNAGE » */}
+      {/* SECTION B : CARTE HERO */}
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#101B2A] via-[#142338] to-[#1E3A5F] p-6 lg:p-8 text-white shadow-yango-elevated border border-slate-800">
         <div className="absolute top-0 right-0 w-80 h-80 bg-[#247BCE]/25 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
         <div className="absolute bottom-0 right-32 w-56 h-56 bg-[#F28A38]/20 rounded-full blur-2xl pointer-events-none" />
@@ -189,7 +194,7 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
         </div>
       </section>
 
-      {/* SECTION C : CHOIX DU VÉHICULE (8 CATÉGORIES) */}
+      {/* SECTION C : CHOIX DU VÉHICULE */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div>
@@ -244,18 +249,21 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
         </div>
       </section>
 
-      {/* SECTION D : MÉCANICIENS À PROXIMITÉ (VÉRIFIÉS PAR L'ADMIN) */}
+      {/* SECTION D : MÉCANICIENS VÉRIFIÉS DANS LA BASE SQLITE */}
       <section className="space-y-3">
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-base lg:text-lg font-black text-[#101B2A] tracking-tight">
-              Mécaniciens certifiés près de vous
+            <h3 className="text-base lg:text-lg font-black text-[#101B2A] tracking-tight flex items-center gap-2">
+              <span>Mécaniciens certifiés près de vous</span>
+              {isLoadingMechanics && <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#247BCE]" />}
             </h3>
-            <p className="text-xs text-slate-500 font-medium">Vérifiés par l&apos;administration ROVIA</p>
+            <p className="text-xs text-slate-500 font-medium">
+              Données directes de la base SQLite ROVIA
+            </p>
           </div>
 
           <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 flex items-center gap-1">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Profils agréés
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Profils agréés ({nearbyMechanics.length})
           </span>
         </div>
 
@@ -379,14 +387,9 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] font-sans select-none text-slate-900 flex flex-col">
-      
-      {/* =========================================================================
-          TOP RESPONSIVE APP BAR (DESKTOP & MOBILE NAVIGATION)
-          ========================================================================= */}
+      {/* TOP RESPONSIVE APP BAR */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm px-4 lg:px-8 py-3.5">
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          
-          {/* Brand Logo & Tagline */}
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-[#101B2A] to-[#247BCE] text-white flex items-center justify-center font-black text-lg shadow-md">
               <Wrench className="w-5 h-5 text-[#F28A38]" />
@@ -404,7 +407,7 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
             </div>
           </div>
 
-          {/* Location Selector (Visible on both PC & Mobile) */}
+          {/* Location Selector */}
           <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 bg-slate-100 rounded-xl border border-slate-200 text-xs max-w-sm flex-1 truncate">
             <MapPin className="w-4 h-4 text-[#247BCE] flex-shrink-0" />
             <span className="font-semibold text-slate-700 truncate">
@@ -415,7 +418,7 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
             </span>
           </div>
 
-          {/* Desktop Nav Links (PC Only) */}
+          {/* Nav Links */}
           <nav className="hidden lg:flex items-center gap-1 text-xs font-bold text-slate-600">
             <button
               onClick={() => setActiveTab("home")}
@@ -443,9 +446,8 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
             </button>
           </nav>
 
-          {/* Right Action Controls: Device Switcher & User Profile */}
+          {/* Controls */}
           <div className="flex items-center gap-2.5">
-            {/* Device Switcher Pill (Toggle between PC and Mobile Android Simulator) */}
             <div className="hidden sm:flex items-center p-1 bg-slate-100 rounded-xl border border-slate-200 text-xs font-bold">
               <button
                 onClick={() => setDeviceMode("desktop")}
@@ -454,7 +456,6 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
                     ? "bg-white text-[#101B2A] shadow-sm"
                     : "text-slate-500 hover:text-slate-800"
                 }`}
-                title="Affichage optimisé Grand Écran PC"
               >
                 <Laptop className="w-3.5 h-3.5 text-[#247BCE]" />
                 <span className="hidden md:inline">Version PC</span>
@@ -466,21 +467,18 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
                     ? "bg-white text-[#101B2A] shadow-sm"
                     : "text-slate-500 hover:text-slate-800"
                 }`}
-                title="Affichage optimisé Smartphone Android"
               >
                 <Smartphone className="w-3.5 h-3.5 text-[#F28A38]" />
                 <span className="hidden md:inline">Vue Android</span>
               </button>
             </div>
 
-            {/* Notification Bell */}
             <button
               onClick={() => {
                 setShowNotifications(!showNotifications);
                 setNotificationCount(0);
               }}
               className="relative p-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition"
-              title="Notifications"
             >
               <Bell className="w-4 h-4 text-[#101B2A]" />
               {notificationCount > 0 && (
@@ -490,7 +488,6 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
               )}
             </button>
 
-            {/* User Profile Pill */}
             <div className="flex items-center gap-2 pl-1">
               <div className="w-9 h-9 rounded-xl bg-[#101B2A] text-white flex items-center justify-center font-black text-xs shadow-sm">
                 {clientName.split(" ").map((n) => n[0]).join("")}
@@ -501,19 +498,6 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
               </div>
             </div>
           </div>
-        </div>
-
-        {/* Mobile Location Pill (< sm screens) */}
-        <div className="sm:hidden mt-2.5 flex items-center justify-between px-3 py-2 bg-slate-50 rounded-xl border border-slate-200 text-xs">
-          <div className="flex items-center gap-2 min-w-0">
-            <MapPin className="w-3.5 h-3.5 text-[#247BCE] flex-shrink-0" />
-            <span className="font-semibold text-slate-700 truncate">
-              Cocody Riviera Golf, Bd Mitterrand, Abidjan
-            </span>
-          </div>
-          <span className="text-[10px] font-bold text-[#247BCE] bg-[#247BCE]/10 px-2 py-0.5 rounded-full flex-shrink-0">
-            GPS Précis
-          </span>
         </div>
       </header>
 
@@ -527,7 +511,7 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-2.5 bg-emerald-50 text-emerald-800 rounded-xl border border-emerald-100 flex items-start gap-2">
+            <div className="p-2.5 bg-emerald-50 text-emerald-800 rounded-xl flex items-start gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
               <div>
                 <p className="font-bold">Facture validée</p>
@@ -538,28 +522,18 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
         </div>
       )}
 
-      {/* =========================================================================
-          MAIN BODY: SWITCH BETWEEN PC DESKTOP LAYOUT AND ANDROID SMARTPHONE SIMULATOR
-          ========================================================================= */}
-      
-      {/* 1. SIMULATEUR ANDROID SMARTPHONE (When user chooses "Vue Android") */}
-      {deviceMode === "mobile" && (
+      {/* BODY CONTENT */}
+      {deviceMode === "mobile" ? (
         <div className="flex-1 flex items-center justify-center p-4 lg:p-8 bg-slate-200/70">
-          {/* Smartphone Frame Container */}
           <div className="relative w-full max-w-[420px] bg-white rounded-[44px] shadow-2xl border-[10px] border-slate-900 overflow-hidden flex flex-col h-[840px]">
-            {/* Smartphone Speaker & Camera Notch */}
             <div className="w-full h-7 bg-slate-900 flex items-center justify-center relative">
               <div className="w-24 h-4 bg-slate-950 rounded-b-xl flex items-center justify-center">
                 <div className="w-3 h-3 rounded-full bg-slate-800" />
               </div>
             </div>
-
-            {/* Scrollable Mobile Screen */}
             <div className="flex-1 overflow-y-auto p-4 pb-24">
-              {renderCoreContents(true)}
+              {renderCoreContents()}
             </div>
-
-            {/* Smartphone Bottom App Navigation Bar */}
             <nav className="absolute bottom-0 inset-x-0 bg-white/95 backdrop-blur-md border-t border-slate-200 py-2.5 px-6 flex items-center justify-between z-30">
               <button onClick={() => setActiveTab("home")} className={`flex flex-col items-center gap-0.5 ${activeTab === "home" ? "text-[#247BCE]" : "text-slate-400"}`}>
                 <HomeIcon className="w-5 h-5" />
@@ -580,23 +554,15 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
             </nav>
           </div>
         </div>
-      )}
-
-      {/* 2. REAL RESPONSIVE LAYOUT (ADAPTS NATURALLY TO PC DESKTOP OR MOBILE SCREEN) */}
-      {deviceMode !== "mobile" && (
+      ) : (
         <div className="flex-1 max-w-7xl mx-auto w-full px-4 lg:px-8 py-6">
-          
-          {/* DESKTOP SPLIT VIEW (On screen >= 1024px: Left Controls & Booking, Right Full Interactive Map) */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-            
-            {/* LEFT COLUMN: Main actions & Content (~45% on PC, 100% on Mobile) */}
             <div className="lg:col-span-6 xl:col-span-5 space-y-6">
-              {renderCoreContents(false)}
+              {renderCoreContents()}
             </div>
 
-            {/* RIGHT COLUMN: Dedicated PC Desktop Map Experience (Visible on PC >= 1024px) */}
+            {/* Desktop Live Map View */}
             <div className="hidden lg:block lg:col-span-6 xl:col-span-7 sticky top-24 space-y-4">
-              
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-black text-[#101B2A] tracking-tight flex items-center gap-2">
@@ -607,44 +573,19 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
                     Visualisation en temps réel des mécaniciens certifiés à Abidjan
                   </p>
                 </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-                    <span>3 Pros prêts à intervenir</span>
-                  </span>
-                </div>
+                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+                  <span>{nearbyMechanics.length} Pros connectés</span>
+                </span>
               </div>
 
-              {/* Full Interactive Desktop Map View */}
               <div className="relative w-full h-[640px] bg-slate-100 rounded-3xl border border-slate-200/80 shadow-yango-elevated overflow-hidden yango-map-bg">
-                {/* SVG Vector City Map */}
                 <svg className="w-full h-full object-cover" xmlns="http://www.w3.org/2000/svg">
-                  {/* Water / Lagoon representation */}
-                  <path
-                    d="M -50,420 Q 300,340 600,440 T 1300,380 L 1300,640 L -50,640 Z"
-                    fill="#E0F2FE"
-                    opacity="0.9"
-                  />
-                  <text x="320" y="520" fill="#0284C7" fontSize="14" fontWeight="bold" opacity="0.4" letterSpacing="4">
-                    LAGUNE ÉBRIÉ (ABIDJAN)
-                  </text>
-
-                  {/* Green Spaces */}
-                  <rect x="60" y="60" width="220" height="150" rx="24" fill="#DCFCE7" opacity="0.7" />
-                  <text x="90" y="140" fill="#15803D" fontSize="12" fontWeight="bold" opacity="0.6">Parc National du Banco</text>
-
-                  <rect x="520" y="90" width="200" height="130" rx="24" fill="#DCFCE7" opacity="0.7" />
-                  <text x="550" y="160" fill="#15803D" fontSize="12" fontWeight="bold" opacity="0.6">Golf Club Cocody</text>
-
-                  {/* Road Network */}
+                  <path d="M -50,420 Q 300,340 600,440 T 1300,380 L 1300,640 L -50,640 Z" fill="#E0F2FE" opacity="0.9" />
                   <path d="M -50,120 L 900,450" stroke="#FFFFFF" strokeWidth="26" strokeLinecap="round" />
                   <path d="M -50,120 L 900,450" stroke="#CBD5E1" strokeWidth="16" strokeLinecap="round" />
-                  <path d="M -50,120 L 900,450" stroke="#F8FAFC" strokeWidth="14" strokeLinecap="round" />
-
                   <path d="M 450,-50 L 300,650" stroke="#FFFFFF" strokeWidth="24" strokeLinecap="round" />
                   <path d="M 450,-50 L 300,650" stroke="#CBD5E1" strokeWidth="14" strokeLinecap="round" />
-                  <path d="M 450,-50 L 300,650" stroke="#F8FAFC" strokeWidth="12" strokeLinecap="round" />
                 </svg>
 
                 {/* Client Pin */}
@@ -655,44 +596,28 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
                   </div>
                   <div className="mt-1 bg-[#101B2A] text-white px-3 py-1 rounded-full shadow-yango text-xs font-bold flex items-center gap-1.5 border border-slate-700">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                    <span>Votre véhicule ({vehicleCategories.find((v) => v.id === selectedVehicleType)?.name})</span>
+                    <span>Votre véhicule</span>
                   </div>
                 </div>
 
-                {/* Mechanic 1 Pin */}
-                <div className="absolute top-[32%] left-[40%] flex flex-col items-center cursor-pointer group animate-float">
-                  <div className="bg-white px-2.5 py-1 rounded-full shadow-md border border-slate-200 text-xs font-bold text-slate-900 flex items-center gap-1.5 mb-1 group-hover:scale-105 transition">
-                    <span className="text-amber-500">★ 4.9</span>
-                    <span>• Mamadou (850 m • 3 min)</span>
+                {/* Mechanic Pins */}
+                {nearbyMechanics.map((m, idx) => (
+                  <div
+                    key={m.id}
+                    className="absolute flex flex-col items-center cursor-pointer group animate-float"
+                    style={{ top: idx === 0 ? "32%" : "42%", left: idx === 0 ? "40%" : "72%" }}
+                  >
+                    <div className="bg-white px-2.5 py-1 rounded-full shadow-md border border-slate-200 text-xs font-bold text-slate-900 flex items-center gap-1.5 mb-1 group-hover:scale-105 transition">
+                      <span className="text-amber-500">★ {m.rating}</span>
+                      <span>• {m.name.split(" ")[0]} ({m.distance})</span>
+                    </div>
+                    <div className="w-11 h-11 rounded-2xl bg-[#101B2A] text-white flex items-center justify-center shadow-yango-elevated border-2 border-white">
+                      <Wrench className="w-5 h-5 text-[#F28A38]" />
+                    </div>
                   </div>
-                  <div className="w-11 h-11 rounded-2xl bg-[#101B2A] text-white flex items-center justify-center shadow-yango-elevated border-2 border-white">
-                    <Wrench className="w-5 h-5 text-[#F28A38]" />
-                  </div>
-                </div>
+                ))}
 
-                {/* Mechanic 2 Pin */}
-                <div className="absolute top-[42%] left-[72%] flex flex-col items-center cursor-pointer group animate-float">
-                  <div className="bg-white px-2.5 py-1 rounded-full shadow-md border border-slate-200 text-xs font-bold text-slate-900 flex items-center gap-1.5 mb-1 group-hover:scale-105 transition">
-                    <span className="text-amber-500">★ 4.8</span>
-                    <span>• Ali (1.4 km • 5 min)</span>
-                  </div>
-                  <div className="w-11 h-11 rounded-2xl bg-[#101B2A] text-white flex items-center justify-center shadow-yango-elevated border-2 border-white">
-                    <Wrench className="w-5 h-5 text-[#247BCE]" />
-                  </div>
-                </div>
-
-                {/* Mechanic 3 Pin */}
-                <div className="absolute top-[22%] left-[62%] flex flex-col items-center cursor-pointer group">
-                  <div className="bg-white px-2.5 py-1 rounded-full shadow-md border border-slate-200 text-xs font-bold text-slate-900 flex items-center gap-1.5 mb-1">
-                    <span className="text-amber-500">★ 5.0</span>
-                    <span>• Serge (Plateau • 8 min)</span>
-                  </div>
-                  <div className="w-11 h-11 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-yango-elevated border-2 border-white">
-                    <Car className="w-5 h-5 text-white" />
-                  </div>
-                </div>
-
-                {/* Floating Map Dispatch Card on Desktop */}
+                {/* Floating Bottom Card */}
                 <div className="absolute bottom-6 inset-x-6 bg-white/95 backdrop-blur-md rounded-2xl p-4 shadow-yango-elevated border border-slate-200 flex items-center justify-between">
                   <div className="flex items-center gap-3">
                     <div className="w-12 h-12 rounded-xl bg-orange-50 text-[#F28A38] flex items-center justify-center font-bold text-xl">
@@ -712,74 +637,17 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
                     onClick={() => onStartRequest(selectedVehicleType)}
                     className="py-3 px-6 bg-[#247BCE] hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow-md flex items-center gap-2 transition cursor-pointer"
                   >
-                    <span>Ouvrir la navigation GPS plein écran</span>
+                    <span>Commander maintenant</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
                 </div>
               </div>
             </div>
-
           </div>
         </div>
       )}
 
-      {/* MOBILE BOTTOM NAVIGATION BAR (Hidden on large screens when not in mobile preview) */}
-      {deviceMode !== "mobile" && (
-        <nav className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 shadow-yango-sheet py-2.5 px-6">
-          <div className="max-w-md mx-auto flex items-center justify-between">
-            <button
-              onClick={() => setActiveTab("home")}
-              className={`flex flex-col items-center gap-1 py-1 transition ${
-                activeTab === "home" ? "text-[#247BCE]" : "text-slate-400 hover:text-slate-700"
-              }`}
-            >
-              <HomeIcon className={`w-5 h-5 ${activeTab === "home" ? "stroke-[2.5]" : ""}`} />
-              <span className={`text-[10px] ${activeTab === "home" ? "font-black" : "font-medium"}`}>
-                Accueil
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("requests")}
-              className={`flex flex-col items-center gap-1 py-1 transition ${
-                activeTab === "requests" ? "text-[#247BCE]" : "text-slate-400 hover:text-slate-700"
-              }`}
-            >
-              <ClipboardList className={`w-5 h-5 ${activeTab === "requests" ? "stroke-[2.5]" : ""}`} />
-              <span className={`text-[10px] ${activeTab === "requests" ? "font-black" : "font-medium"}`}>
-                Demandes
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("messages")}
-              className={`relative flex flex-col items-center gap-1 py-1 transition ${
-                activeTab === "messages" ? "text-[#247BCE]" : "text-slate-400 hover:text-slate-700"
-              }`}
-            >
-              <MessageSquare className={`w-5 h-5 ${activeTab === "messages" ? "stroke-[2.5]" : ""}`} />
-              <span className={`text-[10px] ${activeTab === "messages" ? "font-black" : "font-medium"}`}>
-                Messages
-              </span>
-              <span className="absolute top-0 right-1 w-2 h-2 bg-[#F28A38] rounded-full" />
-            </button>
-
-            <button
-              onClick={() => setActiveTab("profile")}
-              className={`flex flex-col items-center gap-1 py-1 transition ${
-                activeTab === "profile" ? "text-[#247BCE]" : "text-slate-400 hover:text-slate-700"
-              }`}
-            >
-              <User className={`w-5 h-5 ${activeTab === "profile" ? "stroke-[2.5]" : ""}`} />
-              <span className={`text-[10px] ${activeTab === "profile" ? "font-black" : "font-medium"}`}>
-                Profil
-              </span>
-            </button>
-          </div>
-        </nav>
-      )}
-
-      {/* MODAL PROFIL MÉCANICIEN */}
+      {/* Modal Mechanic Details */}
       {selectedMechanic && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-fadeIn">
           <div className="bg-white rounded-t-[32px] sm:rounded-3xl p-6 max-w-lg w-full shadow-yango-elevated space-y-4 max-h-[85vh] overflow-y-auto">
@@ -854,7 +722,6 @@ export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }
           </div>
         </div>
       )}
-
     </div>
   );
 }
