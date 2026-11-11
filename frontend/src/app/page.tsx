@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import IntroAnimation from "@/components/IntroAnimation";
 import Onboarding from "@/components/Onboarding";
 import RoleChoice from "@/components/RoleChoice";
@@ -23,22 +23,23 @@ type AppView =
   | "admin_dashboard";
 
 export default function RoviaApp() {
-  const [currentView, setCurrentView] = useState<AppView>("intro");
+  // Default directly to the AVYRO Client page requested by the user
+  const [currentView, setCurrentView] = useState<AppView>("client_dashboard");
   const [activeUser, setActiveUser] = useState<{
     role: "CLIENT" | "MECHANIC" | "ADMIN";
     name: string;
     details?: any;
-  } | null>(null);
+  }>({
+    role: "CLIENT",
+    name: "Jean-Marie",
+  });
 
   const handleIntroComplete = () => {
     setCurrentView("onboarding");
   };
 
   const handleOnboardingComplete = () => {
-    try {
-      localStorage.setItem("rovia_onboarding_completed", "true");
-    } catch {}
-    setCurrentView("role_choice");
+    setCurrentView("client_dashboard");
   };
 
   const handleReplayIntro = () => {
@@ -74,12 +75,56 @@ export default function RoviaApp() {
   };
 
   const handleLogout = () => {
-    setActiveUser(null);
     setCurrentView("role_choice");
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col justify-center">
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col justify-center">
+      {/* Quick Role / View Switcher floating bar at top for easy testing */}
+      <div className="fixed top-2 right-2 z-50 flex items-center gap-1 bg-white/90 backdrop-blur-md px-2 py-1 rounded-full shadow-md border border-slate-200 text-[10px] font-bold">
+        <button
+          onClick={() => {
+            setActiveUser({ role: "CLIENT", name: "Jean-Marie" });
+            setCurrentView("client_dashboard");
+          }}
+          className={`px-2 py-0.5 rounded-full transition ${
+            currentView === "client_dashboard" ? "bg-[#247BCE] text-white" : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          Client
+        </button>
+        <button
+          onClick={() => {
+            setActiveUser({ role: "MECHANIC", name: "Mamadou Koné" });
+            setCurrentView("mechanic_verification");
+          }}
+          className={`px-2 py-0.5 rounded-full transition ${
+            currentView === "mechanic_verification" ? "bg-[#101B2A] text-white" : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          Mécanicien
+        </button>
+        <button
+          onClick={() => {
+            setActiveUser({ role: "ADMIN", name: "Super Admin" });
+            setCurrentView("admin_dashboard");
+          }}
+          className={`px-2 py-0.5 rounded-full transition ${
+            currentView === "admin_dashboard" ? "bg-indigo-600 text-white" : "text-slate-600 hover:text-slate-900"
+          }`}
+        >
+          Admin
+        </button>
+        <button
+          onClick={() => setCurrentView("intro")}
+          className={`px-2 py-0.5 rounded-full transition ${
+            currentView === "intro" ? "bg-[#F28A38] text-white" : "text-slate-500 hover:text-slate-900"
+          }`}
+        >
+          Intro
+        </button>
+      </div>
+
       {/* 1. CINEMATIC INTRO ANIMATION */}
       {currentView === "intro" && (
         <IntroAnimation onComplete={handleIntroComplete} />
@@ -138,10 +183,10 @@ export default function RoviaApp() {
         />
       )}
 
-      {/* 8. CLIENT DASHBOARD (YANGO / UBER STYLE) */}
+      {/* 8. AVYRO CLIENT DASHBOARD & YANGO DISPATCH */}
       {currentView === "client_dashboard" && (
         <ClientDashboard
-          clientName={activeUser?.name || "Jean Dupont"}
+          clientName={activeUser?.name || "Jean-Marie"}
           onLogout={handleLogout}
         />
       )}
