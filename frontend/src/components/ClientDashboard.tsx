@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import AvyroClientHome from "@/components/AvyroClientHome";
+import RoviaClientHome from "@/components/RoviaClientHome";
 import { 
   Navigation, 
   MapPin, 
@@ -45,7 +45,7 @@ interface ServiceTariff {
 }
 
 export default function ClientDashboard({ clientName, onLogout }: ClientDashboardProps) {
-  // View mode: "home" (AVYRO Home page) or "order" (Yango Full-Screen Map Dispatch)
+  // View mode: "home" (ROVIA Home page) or "order" (Yango Full-Screen Map Dispatch)
   const [viewMode, setViewMode] = useState<"home" | "order">("home");
   
   // Navigation / State Machine (Yango flow)
@@ -158,10 +158,10 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
     }
   };
 
-  // If user is on the main AVYRO Client Home screen
+  // If user is on the main ROVIA Client Home screen
   if (viewMode === "home") {
     return (
-      <AvyroClientHome
+      <RoviaClientHome
         clientName={clientName}
         onStartRequest={(vehicleCat) => {
           if (vehicleCat) {
@@ -306,7 +306,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
             className="flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-[#101B2A] rounded-xl text-xs font-bold transition"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Accueil AVYRO</span>
+            <span>Accueil ROVIA</span>
           </button>
 
           <div className="text-right">
@@ -538,7 +538,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                     <Phone className="w-4 h-4" />
                   </a>
                   <button
-                    onClick={() => alert("Messagerie instantanée AVYRO connectée avec Mamadou Koné.")}
+                    onClick={() => alert("Messagerie instantanée ROVIA connectée avec Mamadou Koné.")}
                     className="w-10 h-10 rounded-full bg-[#247BCE] hover:bg-blue-700 text-white flex items-center justify-center shadow-md transition"
                   >
                     <MessageSquare className="w-4 h-4" />
@@ -684,7 +684,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                 }}
                 className="w-full py-3 bg-[#101B2A] hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition"
               >
-                Retour à l&apos;accueil AVYRO
+                Retour à l&apos;accueil ROVIA
               </button>
             </div>
           )}

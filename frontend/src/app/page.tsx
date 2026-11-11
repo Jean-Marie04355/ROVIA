@@ -6,7 +6,7 @@ import Onboarding from "@/components/Onboarding";
 import RoleChoice from "@/components/RoleChoice";
 import ClientRegister from "@/components/ClientRegister";
 import MechanicRegister from "@/components/MechanicRegister";
-import MechanicVerificationPortal from "@/components/MechanicVerificationPortal";
+import RoviaMechanicHome from "@/components/RoviaMechanicHome";
 import LoginScreen from "@/components/LoginScreen";
 import ClientDashboard from "@/components/ClientDashboard";
 import AdminDashboard from "@/components/AdminDashboard";
@@ -23,7 +23,6 @@ type AppView =
   | "admin_dashboard";
 
 export default function RoviaApp() {
-  // Default directly to the AVYRO Client page requested by the user
   const [currentView, setCurrentView] = useState<AppView>("client_dashboard");
   const [activeUser, setActiveUser] = useState<{
     role: "CLIENT" | "MECHANIC" | "ADMIN";
@@ -81,44 +80,44 @@ export default function RoviaApp() {
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col justify-center">
       {/* Quick Role / View Switcher floating bar at top for easy testing */}
-      <div className="fixed top-2 right-2 z-50 flex items-center gap-1 bg-white/90 backdrop-blur-md px-2 py-1 rounded-full shadow-md border border-slate-200 text-[10px] font-bold">
+      <div className="fixed top-2 right-2 z-50 flex items-center gap-1 bg-white/95 backdrop-blur-md px-2.5 py-1.5 rounded-full shadow-md border border-slate-200 text-[10px] font-bold">
         <button
           onClick={() => {
             setActiveUser({ role: "CLIENT", name: "Jean-Marie" });
             setCurrentView("client_dashboard");
           }}
-          className={`px-2 py-0.5 rounded-full transition ${
-            currentView === "client_dashboard" ? "bg-[#247BCE] text-white" : "text-slate-600 hover:text-slate-900"
+          className={`px-2.5 py-1 rounded-full transition cursor-pointer ${
+            currentView === "client_dashboard" ? "bg-[#247BCE] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
           }`}
         >
-          Client
+          Espace Client
         </button>
         <button
           onClick={() => {
             setActiveUser({ role: "MECHANIC", name: "Mamadou Koné" });
             setCurrentView("mechanic_verification");
           }}
-          className={`px-2 py-0.5 rounded-full transition ${
-            currentView === "mechanic_verification" ? "bg-[#101B2A] text-white" : "text-slate-600 hover:text-slate-900"
+          className={`px-2.5 py-1 rounded-full transition cursor-pointer ${
+            currentView === "mechanic_verification" ? "bg-[#101B2A] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
           }`}
         >
-          Mécanicien
+          Espace Mécanicien Pro
         </button>
         <button
           onClick={() => {
             setActiveUser({ role: "ADMIN", name: "Super Admin" });
             setCurrentView("admin_dashboard");
           }}
-          className={`px-2 py-0.5 rounded-full transition ${
-            currentView === "admin_dashboard" ? "bg-indigo-600 text-white" : "text-slate-600 hover:text-slate-900"
+          className={`px-2.5 py-1 rounded-full transition cursor-pointer ${
+            currentView === "admin_dashboard" ? "bg-indigo-600 text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
           }`}
         >
           Admin
         </button>
         <button
           onClick={() => setCurrentView("intro")}
-          className={`px-2 py-0.5 rounded-full transition ${
-            currentView === "intro" ? "bg-[#F28A38] text-white" : "text-slate-500 hover:text-slate-900"
+          className={`px-2 py-1 rounded-full transition cursor-pointer ${
+            currentView === "intro" ? "bg-[#F28A38] text-white shadow-sm" : "text-slate-500 hover:text-slate-900"
           }`}
         >
           Intro
@@ -165,10 +164,10 @@ export default function RoviaApp() {
         />
       )}
 
-      {/* 6. MECHANIC VERIFICATION PORTAL */}
+      {/* 6. ROVIA PRO MECHANIC HOMEPAGE (UBER / BOLT DRIVER STYLE) */}
       {currentView === "mechanic_verification" && (
-        <MechanicVerificationPortal
-          initialStatus={activeUser?.details?.verificationStatus || "PENDING"}
+        <RoviaMechanicHome
+          initialStatus="APPROVED"
           mechanicName={activeUser?.name || "Mamadou Koné"}
           onLogout={handleLogout}
         />
@@ -183,7 +182,7 @@ export default function RoviaApp() {
         />
       )}
 
-      {/* 8. AVYRO CLIENT DASHBOARD & YANGO DISPATCH */}
+      {/* 8. ROVIA CLIENT DASHBOARD & YANGO DISPATCH */}
       {currentView === "client_dashboard" && (
         <ClientDashboard
           clientName={activeUser?.name || "Jean-Marie"}

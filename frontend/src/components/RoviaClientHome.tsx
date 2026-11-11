@@ -39,7 +39,7 @@ import {
   CreditCard
 } from "lucide-react";
 
-interface AvyroClientHomeProps {
+interface ROVIAClientHomeProps {
   clientName: string;
   onStartRequest: (selectedVehicleCategory?: string) => void;
   onLogout: () => void;
@@ -62,7 +62,7 @@ interface MechanicItem {
   specialtiesTags: string[];
 }
 
-export default function AvyroClientHome({ clientName, onStartRequest, onLogout }: AvyroClientHomeProps) {
+export default function ROVIAClientHome({ clientName, onStartRequest, onLogout }: ROVIAClientHomeProps) {
   const [activeTab, setActiveTab] = useState<"home" | "requests" | "messages" | "profile">("home");
   const [selectedVehicleType, setSelectedVehicleType] = useState<string>("voiture");
   const [selectedMechanic, setSelectedMechanic] = useState<MechanicItem | null>(null);
@@ -251,7 +251,7 @@ export default function AvyroClientHome({ clientName, onStartRequest, onLogout }
             <h3 className="text-base lg:text-lg font-black text-[#101B2A] tracking-tight">
               Mécaniciens certifiés près de vous
             </h3>
-            <p className="text-xs text-slate-500 font-medium">Vérifiés par l&apos;administration AVYRO</p>
+            <p className="text-xs text-slate-500 font-medium">Vérifiés par l&apos;administration ROVIA</p>
           </div>
 
           <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200 flex items-center gap-1">
@@ -393,7 +393,7 @@ export default function AvyroClientHome({ clientName, onStartRequest, onLogout }
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="text-xl font-black tracking-tight text-[#101B2A]">AVYRO</span>
+                <span className="text-xl font-black tracking-tight text-[#101B2A]">ROVIA</span>
                 <span className="hidden sm:inline text-[9px] font-bold uppercase tracking-wider bg-[#F28A38]/10 text-[#F28A38] px-2 py-0.5 rounded-full border border-[#F28A38]/20">
                   Dépannage Pro
                 </span>
@@ -522,7 +522,7 @@ export default function AvyroClientHome({ clientName, onStartRequest, onLogout }
         <div className="max-w-7xl mx-auto px-4 lg:px-8 mt-2 z-50">
           <div className="p-4 bg-white rounded-2xl shadow-yango-elevated border border-slate-200 text-xs space-y-2 max-w-md ml-auto">
             <div className="flex items-center justify-between font-bold text-slate-900 border-b pb-2">
-              <span>Notifications AVYRO</span>
+              <span>Notifications ROVIA</span>
               <button onClick={() => setShowNotifications(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-4 h-4" />
               </button>
@@ -810,7 +810,7 @@ export default function AvyroClientHome({ clientName, onStartRequest, onLogout }
 
             <div className="p-3.5 bg-emerald-50 rounded-2xl border border-emerald-200 flex items-center gap-2.5 text-xs font-bold text-emerald-800">
               <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-              <span>Dossier professionnel et qualification validés par l&apos;administrateur AVYRO</span>
+              <span>Dossier professionnel et qualification validés par l&apos;administrateur ROVIA</span>
             </div>
 
             <div className="space-y-2 text-xs text-slate-700">
