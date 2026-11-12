@@ -234,6 +234,12 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
           }
           if (data.address) {
             setPickupAddress(data.address);
+            const matched = COTONOU_LANDMARKS.find((lm) =>
+              data.address.toLowerCase().includes(lm.name.toLowerCase())
+            );
+            if (matched) {
+              setExactCoords({ lat: matched.lat, lng: matched.lng });
+            }
           }
         }
       })

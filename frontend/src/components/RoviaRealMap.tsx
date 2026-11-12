@@ -96,6 +96,10 @@ export default function RoviaRealMap({
     return () => {
       map.remove();
       mapInstanceRef.current = null;
+      clientMarkerRef.current = null;
+      accuracyCircleRef.current = null;
+      mechanicMarkersRef.current = [];
+      routeLineRef.current = null;
     };
   }, []);
 
@@ -123,17 +127,17 @@ export default function RoviaRealMap({
     }).addTo(map);
   }, [mapStyle]);
 
-  // 3. Update Client Marker & Accuracy Circle (Stabilisé sans re-render intempestif)
+  // 3. Update Client Marker & Accuracy Circle (Stabilisé et toujours visible)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !clientCoords) return;
 
     const { lat, lng, accuracy = 15 } = clientCoords;
 
-    // Si le marker existe déjà, on déplace simplement sa position sans reconstruire le DOM
-    if (clientMarkerRef.current) {
+    // Si le marker existe déjà ET est bien rattaché à l'instance active de la carte
+    if (clientMarkerRef.current && map.hasLayer(clientMarkerRef.current)) {
       clientMarkerRef.current.setLatLng([lat, lng]);
-      if (accuracyCircleRef.current) {
+      if (accuracyCircleRef.current && map.hasLayer(accuracyCircleRef.current)) {
         accuracyCircleRef.current.setLatLng([lat, lng]);
         accuracyCircleRef.current.setRadius(Math.max(accuracy, 25));
       }
@@ -141,26 +145,43 @@ export default function RoviaRealMap({
       return;
     }
 
+    // Nettoyer toute référence orpheline
+    if (clientMarkerRef.current) {
+      try { map.removeLayer(clientMarkerRef.current); } catch {}
+      clientMarkerRef.current = null;
+    }
+    if (accuracyCircleRef.current) {
+      try { map.removeLayer(accuracyCircleRef.current); } catch {}
+      accuracyCircleRef.current = null;
+    }
+
     // Client custom animated divIcon avec repère déplaçable
     const clientIcon = L.divIcon({
       className: "rovia-client-pin",
       html: `
-        <div style="position: relative; display: flex; flex-direction: column; align-items: center; cursor: grab;">
-          <div style="position: absolute; top: 0; left: 50%; transform: translate(-50%, -50%); width: 38px; height: 38px; background: rgba(36, 123, 206, 0.25); border-radius: 50%; animation: ping 2.5s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
-          <div style="width: 22px; height: 22px; background: #247BCE; border: 3px solid #FFFFFF; border-radius: 50%; box-shadow: 0 4px 14px rgba(36,123,206,0.6); z-index: 2;"></div>
-          <div style="margin-top: 4px; background: #101B2A; color: #FFFFFF; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); white-space: nowrap; border: 1px solid rgba(255,255,255,0.2); z-index: 3; display: flex; align-items: center; gap: 4px;">
-            <span style="display: inline-block; width: 6px; height: 6px; background: #10B981; border-radius: 50%;"></span>
-            <span>Votre véhicule</span>
+        <div style="position: relative; display: flex; flex-direction: column; align-items: center; cursor: grab; user-select: none;">
+          <!-- Halo radar animé pulsant -->
+          <div style="position: absolute; top: 12px; left: 50%; transform: translate(-50%, -50%); width: 46px; height: 46px; background: rgba(36, 123, 206, 0.35); border-radius: 50%; animation: ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
+          
+          <!-- Point central bleu vif ROVIA avec bordure blanche et centre blanc -->
+          <div style="width: 26px; height: 26px; background: #247BCE; border: 3.5px solid #FFFFFF; border-radius: 50%; box-shadow: 0 4px 16px rgba(36,123,206,0.85), 0 2px 6px rgba(0,0,0,0.4); z-index: 10; display: flex; align-items: center; justify-content: center; position: relative;">
+            <div style="width: 8px; height: 8px; background: #FFFFFF; border-radius: 50%;"></div>
+          </div>
+
+          <!-- Étiquette visible "Vous êtes ici" -->
+          <div style="margin-top: 4px; background: #101B2A; color: #FFFFFF; font-size: 11px; font-weight: 800; padding: 3px 10px; border-radius: 999px; box-shadow: 0 4px 14px rgba(0,0,0,0.3); white-space: nowrap; border: 1.5px solid rgba(255,255,255,0.25); z-index: 11; display: flex; align-items: center; gap: 5px;">
+            <span style="display: inline-block; width: 6px; height: 6px; background: #10B981; border-radius: 50%; box-shadow: 0 0 6px #10B981;"></span>
+            <span>Vous êtes ici</span>
           </div>
         </div>
       `,
-      iconSize: [120, 50],
-      iconAnchor: [60, 11],
+      iconSize: [130, 54],
+      iconAnchor: [65, 13],
     });
 
     const marker = L.marker([lat, lng], { 
       icon: clientIcon, 
-      zIndexOffset: 1000,
+      zIndexOffset: 3000,
       draggable: interactive 
     }).addTo(map);
     
@@ -183,12 +204,12 @@ export default function RoviaRealMap({
       radius: Math.max(accuracy, 25),
       color: "#247BCE",
       fillColor: "#247BCE",
-      fillOpacity: 0.12,
+      fillOpacity: 0.15,
       weight: 1.5,
     }).addTo(map);
     accuracyCircleRef.current = circle;
 
-    // Initial center without violent animation
+    // Center map on initial load
     map.setView([lat, lng], 15);
   }, [clientCoords, interactive, onMapClickLocation]);
 
