@@ -231,3 +231,39 @@ export async function reverseGeocode(lat: number, lng: number): Promise<{
   }
 }
 
+export async function fetchConversationMessages(interventionId: string) {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/messages?interventionId=${encodeURIComponent(interventionId)}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.success ? json.data : null;
+  } catch (error) {
+    console.warn("fetchConversationMessages error:", error);
+    return null;
+  }
+}
+
+export async function sendInterventionMessage(
+  interventionId: string,
+  content: string,
+  senderRole: "CLIENT" | "MECHANIC" = "CLIENT"
+) {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/messages`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ interventionId, content, senderRole }),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json.success ? json.data : null;
+  } catch (error) {
+    console.warn("sendInterventionMessage error:", error);
+    return null;
+  }
+}
+

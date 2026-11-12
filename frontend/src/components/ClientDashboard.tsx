@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
+import RoviaCommunicationModal from "./RoviaCommunicationModal";
 import { 
   createBreakdownRequest, 
   submitReview, 
@@ -167,6 +168,8 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   const [showVehicleModal, setShowVehicleModal] = useState(false);
   const [currentRequestId, setCurrentRequestId] = useState<string | null>(null);
   const [currentInterventionId, setCurrentInterventionId] = useState<string | null>(null);
+  const [isCommModalOpen, setIsCommModalOpen] = useState(false);
+  const [commModalTab, setCommModalTab] = useState<"chat" | "call">("chat");
   
   // Mécanicien assigné en direct par le système de dispatch (premier à accepter)
   const [assignedMechanic, setAssignedMechanic] = useState({
@@ -1006,17 +1009,26 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                     </div>
 
                     <div className="flex items-center gap-2">
-                      <a
-                        href={`tel:${assignedMechanic.phone}`}
-                        className="w-10 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-md transition"
+                      <button
+                        onClick={() => {
+                          setCommModalTab("call");
+                          setIsCommModalOpen(true);
+                        }}
+                        className="w-10 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-md transition cursor-pointer active:scale-95"
+                        title="Appeler le dépanneur (GSM ou appel sécurisé)"
                       >
                         <Phone className="w-4 h-4" />
-                      </a>
+                      </button>
                       <button
-                        onClick={() => alert("Messagerie instantanée ROVIA connectée avec le mécanicien.")}
-                        className="w-10 h-10 rounded-xl bg-[#247BCE] hover:bg-blue-700 text-white flex items-center justify-center shadow-md transition"
+                        onClick={() => {
+                          setCommModalTab("chat");
+                          setIsCommModalOpen(true);
+                        }}
+                        className="w-10 h-10 rounded-xl bg-[#247BCE] hover:bg-blue-700 text-white flex items-center justify-center shadow-md transition cursor-pointer relative active:scale-95"
+                        title="Envoyer un message direct au dépanneur"
                       >
                         <MessageSquare className="w-4 h-4" />
+                        <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-emerald-400 rounded-full border-2 border-white animate-pulse" />
                       </button>
                     </div>
                   </div>
@@ -1053,6 +1065,43 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                     <span className="text-[10px] font-black text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
                       Accord client obligatoire
                     </span>
+                  </div>
+
+                  {/* Contact direct avec le mécanicien sur place */}
+                  <div className="p-3 bg-white rounded-2xl border border-slate-200 flex items-center justify-between text-xs shadow-sm">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-xl bg-[#101B2A] text-white flex items-center justify-center font-black text-xs">
+                        {assignedMechanic.avatar}
+                      </div>
+                      <div>
+                        <span className="font-black text-slate-900 block leading-tight">{assignedMechanic.name}</span>
+                        <span className="text-[10px] text-emerald-600 font-bold">● Sur place avec vous</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => {
+                          setCommModalTab("call");
+                          setIsCommModalOpen(true);
+                        }}
+                        className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl font-bold text-[11px] flex items-center gap-1 transition shadow-sm cursor-pointer"
+                        title="Appeler le mécanicien"
+                      >
+                        <Phone className="w-3 h-3" />
+                        <span>Appel</span>
+                      </button>
+                      <button
+                        onClick={() => {
+                          setCommModalTab("chat");
+                          setIsCommModalOpen(true);
+                        }}
+                        className="px-2.5 py-1.5 bg-[#247BCE] hover:bg-blue-600 text-white rounded-xl font-bold text-[11px] flex items-center gap-1 transition shadow-sm cursor-pointer"
+                        title="Chatter avec le mécanicien"
+                      >
+                        <MessageSquare className="w-3 h-3" />
+                        <span>Chat</span>
+                      </button>
+                    </div>
                   </div>
 
                   <div className="p-3.5 bg-amber-50/90 rounded-2xl border border-amber-200 text-xs">
@@ -1701,6 +1750,51 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
           </div>
         </div>
       )}
+
+      {/* BOUTON FLOTTANT D'ASSISTANCE & COMMUNICATION RAPIDE */}
+      {(stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION" || stage === "REPAIRING") && (
+        <div className="fixed bottom-6 right-6 z-40 flex items-center gap-2">
+          <button
+            onClick={() => {
+              setCommModalTab("call");
+              setIsCommModalOpen(true);
+            }}
+            className="w-12 h-12 rounded-2xl bg-emerald-600 hover:bg-emerald-500 text-white flex items-center justify-center shadow-2xl transition cursor-pointer active:scale-95 border-2 border-white"
+            title="Appeler le dépanneur"
+          >
+            <Phone className="w-5 h-5" />
+          </button>
+          <button
+            onClick={() => {
+              setCommModalTab("chat");
+              setIsCommModalOpen(true);
+            }}
+            className="px-4 py-3 bg-[#101B2A] hover:bg-[#1E3A5F] text-white rounded-2xl shadow-2xl transition flex items-center gap-2.5 font-black text-xs cursor-pointer active:scale-95 border-2 border-white/20"
+            title="Ouvrir le chat avec le dépanneur"
+          >
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+            </span>
+            <MessageSquare className="w-4 h-4 text-[#38BDF8]" />
+            <span>Chat ({assignedMechanic.name.split(" ")[0]})</span>
+          </button>
+        </div>
+      )}
+
+      {/* MODAL DE COMMUNICATION ROVIA (CHAT DIRECT & APPEL) */}
+      <RoviaCommunicationModal
+        isOpen={isCommModalOpen}
+        onClose={() => setIsCommModalOpen(false)}
+        interventionId={currentInterventionId || "demo-int-client"}
+        currentUserRole="CLIENT"
+        recipientName={assignedMechanic.name}
+        recipientPhone={assignedMechanic.phone}
+        recipientRoleTitle={assignedMechanic.businessName || "Dépanneur Agréé ROVIA"}
+        recipientAvatar={assignedMechanic.avatar}
+        initialTab={commModalTab}
+        vehicleInfo={vehicle}
+      />
 
     </div>
   );

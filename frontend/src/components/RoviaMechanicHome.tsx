@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import RoviaCommunicationModal from "./RoviaCommunicationModal";
 import { 
   Wrench, 
   MapPin, 
@@ -119,6 +120,10 @@ export default function RoviaMechanicHome({
     quoteDiagnostic: number;
     quoteParts: number;
   } | null>(null);
+
+  // Modal de communication avec le client (Chat direct & Appel téléphonique)
+  const [isCommModalOpen, setIsCommModalOpen] = useState(false);
+  const [commModalTab, setCommModalTab] = useState<"chat" | "call">("chat");
 
   // Intervention completion celebration modal
   const [completedSuccessModal, setCompletedSuccessModal] = useState<{
@@ -923,20 +928,29 @@ export default function RoviaMechanicHome({
 
                 {/* Direct Action Buttons */}
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  <a
-                    href={`tel:${activeIntervention.request.clientPhone}`}
-                    className="py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition shadow cursor-pointer"
+                  <button
+                    onClick={() => {
+                      setCommModalTab("call");
+                      setIsCommModalOpen(true);
+                    }}
+                    className="py-3 px-4 bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition shadow cursor-pointer active:scale-95"
+                    title="Appeler le client (GSM ou ROVIA Voice)"
                   >
                     <Phone className="w-4 h-4" />
                     <span>Appeler</span>
-                  </a>
+                  </button>
 
                   <button
-                    onClick={() => alert(`Messagerie avec ${activeIntervention.request.clientName} ouverte.`)}
-                    className="py-3 px-4 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition shadow cursor-pointer"
+                    onClick={() => {
+                      setCommModalTab("chat");
+                      setIsCommModalOpen(true);
+                    }}
+                    className="py-3 px-4 bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1.5 transition shadow cursor-pointer relative active:scale-95"
+                    title="Envoyer un message direct au client"
                   >
                     <MessageSquare className="w-4 h-4" />
                     <span>Message</span>
+                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse ml-0.5" />
                   </button>
 
                   <button
@@ -1434,6 +1448,21 @@ export default function RoviaMechanicHome({
           </button>
         </div>
       </nav>
+
+      {/* MODAL DE COMMUNICATION ROVIA (CHAT DIRECT & APPEL TÉLÉPHONIQUE) */}
+      {activeIntervention && (
+        <RoviaCommunicationModal
+          isOpen={isCommModalOpen}
+          onClose={() => setIsCommModalOpen(false)}
+          interventionId={activeIntervention.id}
+          currentUserRole="MECHANIC"
+          recipientName={activeIntervention.request.clientName}
+          recipientPhone={activeIntervention.request.clientPhone}
+          recipientRoleTitle="Client ROVIA"
+          vehicleInfo={activeIntervention.request.vehicle}
+          initialTab={commModalTab}
+        />
+      )}
 
     </div>
   );
