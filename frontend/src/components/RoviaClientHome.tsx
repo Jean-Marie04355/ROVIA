@@ -261,16 +261,16 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
   const [pastInterventions, setPastInterventions] = useState<any[]>([]);
   const [rawMechanics, setRawMechanics] = useState<any[]>([]);
 
-  // 8 Vehicle Categories
+  // 8 Vehicle Categories with official Diagnostic Fees
   const vehicleCategories = [
-    { id: "moto", name: "Moto / Tricycle", icon: "🏍️", desc: "2 & 3 roues, scooters, tricycles" },
-    { id: "voiture", name: "Voiture", icon: "🚗", desc: "Citadines, berlines, SUV, 4x4", popular: true },
-    { id: "camion", name: "Camion", icon: "🚛", desc: "Poids lourds, semi-remorques" },
-    { id: "tracteur", name: "Tracteur", icon: "🚜", desc: "Tracteurs agricoles, engins agraires" },
-    { id: "chantier", name: "Engin chantier", icon: "🏗️", desc: "Pelleteuses, grues, bulldozers" },
-    { id: "generateur", name: "Groupe électrogène", icon: "⚡", desc: "Groupes industriels & résidentiels" },
-    { id: "industriel", name: "Équipement industriel", icon: "⚙️", desc: "Compresseurs, pompes, moteurs" },
-    { id: "autre", name: "Autre équipement", icon: "🔧", desc: "Quad, bateau, matériel spécifique" },
+    { id: "moto", name: "Moto / Tricycle", icon: "🏍️", desc: "2 & 3 roues, scooters, tricycles", diagFeeText: "1 500 FCFA" },
+    { id: "voiture", name: "Voiture", icon: "🚗", desc: "Citadines, berlines, SUV, 4x4", popular: true, diagFeeText: "3 000 FCFA" },
+    { id: "camion", name: "Camion", icon: "🚛", desc: "Poids lourds, semi-remorques", diagFeeText: "5 000 FCFA" },
+    { id: "tracteur", name: "Tracteur", icon: "🚜", desc: "Tracteurs agricoles, engins agraires", diagFeeText: "5 000 FCFA" },
+    { id: "chantier", name: "Engin chantier", icon: "🏗️", desc: "Pelleteuses, grues, bulldozers", diagFeeText: "7 000 FCFA" },
+    { id: "generateur", name: "Groupe électrogène", icon: "⚡", desc: "Groupes industriels & résidentiels", diagFeeText: "2 500 FCFA" },
+    { id: "industriel", name: "Équipement industriel", icon: "⚙️", desc: "Compresseurs, pompes, moteurs", diagFeeText: "Sur devis" },
+    { id: "autre", name: "Autre équipement", icon: "🔧", desc: "Quad, bateau, matériel spécifique", diagFeeText: "2 000 FCFA" },
   ];
 
   // -------------------------------------------------------------------------
@@ -643,6 +643,9 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                   <p className="text-[10px] text-slate-500 mt-0.5 line-clamp-1 font-medium">
                     {veh.desc}
                   </p>
+                  <span className="text-[10px] font-black text-[#247BCE] mt-1.5 inline-block bg-blue-50/90 px-1.5 py-0.5 rounded border border-blue-100">
+                    Diag : {veh.diagFeeText}
+                  </span>
                 </div>
 
                 {isSelected && (

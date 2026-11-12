@@ -32,9 +32,9 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { requestId, mechanicId } = body;
+    const { requestId, mechanicId, diagnosticFee = 3000, travelFee = 800 } = body;
 
-    // Get mechanic or default to Mamadou Koné
+    // Get mechanic or default to first approved
     let mechanic = await prisma.mechanicProfile.findFirst({
       where: mechanicId ? { id: mechanicId } : { verificationStatus: "APPROVED" },
     });
@@ -58,22 +58,24 @@ export async function POST(request: Request) {
       data: { status: "ACCEPTED" },
     });
 
-    // Create real intervention
+    // Create real intervention with initial diagnostic + travel fees
+    const initialTotal = Number(diagnosticFee) + Number(travelFee);
+
     const intervention = await prisma.intervention.create({
       data: {
         requestId,
         mechanicId: mechanic.id,
         status: "EN_ROUTE",
-        mechanicLat: 5.3484,
-        mechanicLng: -4.0156,
-        estimatedMinutes: 4,
+        mechanicLat: mechanic.currentLatitude || 6.3578,
+        mechanicLng: mechanic.currentLongitude || 2.4034,
+        estimatedMinutes: 5,
         quotation: {
           create: {
             mechanicId: mechanic.id,
-            diagnosticFee: 5000,
-            repairFee: 15000,
-            partsFee: 30000,
-            totalAmount: 50000,
+            diagnosticFee: Number(diagnosticFee),
+            repairFee: 0,
+            partsFee: 0,
+            totalAmount: initialTotal,
             status: "PENDING",
           },
         },
@@ -94,11 +96,23 @@ export async function POST(request: Request) {
   }
 }
 
-// Update status step & payments
+// Update status step, quotations & payments
 export async function PATCH(request: Request) {
   try {
     const body = await request.json();
-    const { interventionId, status, step, quoteAmount, completePayment, paymentMethod } = body;
+    const {
+      interventionId,
+      status,
+      step,
+      diagnosticFee,
+      repairFee,
+      partsFee,
+      quoteAmount,
+      quoteStatus,
+      rejectionReason,
+      completePayment,
+      paymentMethod,
+    } = body;
 
     let nextStatus = status;
     if (step === 1) nextStatus = "EN_ROUTE";
@@ -116,41 +130,53 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Intervention introuvable." }, { status: 404 });
     }
 
-    // If quotation amount updated
-    if (quoteAmount && intervention.quotation) {
+    // Update or create quotation
+    if (intervention.quotation) {
+      const updatedTotal = quoteAmount
+        ? Number(quoteAmount)
+        : (diagnosticFee ? Number(diagnosticFee) : intervention.quotation.diagnosticFee) +
+          (repairFee ? Number(repairFee) : intervention.quotation.repairFee) +
+          (partsFee ? Number(partsFee) : intervention.quotation.partsFee);
+
       await prisma.quotation.update({
         where: { id: intervention.quotation.id },
         data: {
-          totalAmount: Number(quoteAmount),
-          status: "ACCEPTED",
+          diagnosticFee: diagnosticFee !== undefined ? Number(diagnosticFee) : undefined,
+          repairFee: repairFee !== undefined ? Number(repairFee) : undefined,
+          partsFee: partsFee !== undefined ? Number(partsFee) : undefined,
+          totalAmount: updatedTotal,
+          status: quoteStatus || (quoteAmount ? "ACCEPTED" : undefined),
+          rejectedReason: rejectionReason !== undefined ? rejectionReason : undefined,
         },
       });
     }
 
-    // If completed, register payment & update mechanic counters
-    if (nextStatus === "FINISHED" || completePayment) {
-      const amount = quoteAmount || intervention.quotation?.totalAmount || 50000;
-      const commissionRate = 0.15;
-      const commissionFee = amount * commissionRate;
-      const mechanicPayout = amount - commissionFee;
+    // If completed or refused (payment of diag + travel only), register payment
+    if (nextStatus === "FINISHED" || completePayment || quoteStatus === "REJECTED") {
+      const finalAmount = quoteAmount || intervention.quotation?.totalAmount || 3800;
+      const commissionRate = 0.15; // 15% ROVIA commission
+      const commissionFee = Math.round(finalAmount * commissionRate);
+      const mechanicPayout = finalAmount - commissionFee;
+      const txRef = `ROV-${Date.now().toString().slice(-6)}`;
 
       await prisma.payment.upsert({
         where: { interventionId },
         update: {
           status: "COMPLETED",
-          amount,
+          amount: finalAmount,
           commissionFee,
           mechanicPayout,
+          paymentMethod: paymentMethod || "MTN_MOMO",
         },
         create: {
           interventionId,
-          amount,
-          paymentMethod: paymentMethod || "WAVE",
+          amount: finalAmount,
+          paymentMethod: paymentMethod || "MTN_MOMO",
           status: "COMPLETED",
           commissionRate,
           commissionFee,
           mechanicPayout,
-          transactionRef: `ROV-${Date.now().toString().slice(-6)}`,
+          transactionRef: txRef,
         },
       });
 
@@ -174,7 +200,7 @@ export async function PATCH(request: Request) {
       data: {
         status: nextStatus || intervention.status,
         arrivedAt: nextStatus === "ARRIVED" ? new Date() : undefined,
-        completedAt: nextStatus === "FINISHED" ? new Date() : undefined,
+        completedAt: nextStatus === "FINISHED" || quoteStatus === "REJECTED" ? new Date() : undefined,
       },
       include: {
         request: { include: { client: { include: { user: true } } } },

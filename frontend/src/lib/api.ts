@@ -95,8 +95,14 @@ export async function updateInterventionStep(data: {
   interventionId: string;
   step: number;
   status?: string;
+  diagnosticFee?: number;
+  repairFee?: number;
+  partsFee?: number;
   quoteAmount?: number;
+  quoteStatus?: "ACCEPTED" | "REJECTED" | "PENDING";
+  rejectionReason?: string;
   completePayment?: boolean;
+  paymentMethod?: string;
 }) {
   try {
     const base = getApiBase();

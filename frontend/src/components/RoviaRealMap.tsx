@@ -237,9 +237,9 @@ export default function RoviaRealMap({
 
       routeLineRef.current = line;
 
-      // Fit bounds to show both client and mechanic
+      // Fit bounds to show both client and mechanic with comfortable padding
       const bounds = L.latLngBounds([start, end]);
-      map.fitBounds(bounds, { padding: [60, 60] });
+      map.fitBounds(bounds, { padding: [120, 120] });
     }
   }, [selectedMechanic, clientCoords, showRoute]);
 
@@ -258,12 +258,12 @@ export default function RoviaRealMap({
   };
 
   return (
-    <div className="relative w-full overflow-hidden rounded-3xl" style={{ height }}>
+    <div className="relative w-full h-full overflow-hidden" style={{ height }}>
       {/* Map Container */}
       <div ref={mapContainerRef} className="w-full h-full z-0 bg-slate-100" />
 
-      {/* Floating Controls Top Right */}
-      <div className="absolute top-4 right-4 z-20 flex flex-col gap-2">
+      {/* Floating Controls Right Side (Positioned safely below the top switcher) */}
+      <div className="absolute top-16 right-4 z-20 flex flex-col gap-2">
         {/* Recenter GPS */}
         <button
           onClick={handleRecenter}
@@ -304,8 +304,9 @@ export default function RoviaRealMap({
       </div>
 
       {/* OpenStreetMap Brand Credit Badge */}
-      <div className="absolute bottom-2 left-3 z-10 bg-white/80 backdrop-blur-sm px-2 py-0.5 rounded-md text-[9px] font-semibold text-slate-500 border border-slate-200/60 pointer-events-none">
-        © OpenStreetMap • ROVIA Live Radar
+      <div className="absolute bottom-2 right-4 z-10 bg-white/85 backdrop-blur-sm px-2.5 py-1 rounded-lg text-[10px] font-semibold text-slate-500 border border-slate-200/60 pointer-events-none shadow-sm flex items-center gap-1.5">
+        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
+        <span>© OpenStreetMap • ROVIA Live Radar</span>
       </div>
     </div>
   );
