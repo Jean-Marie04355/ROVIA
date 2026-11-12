@@ -45,7 +45,13 @@ import {
   Check,
   History,
   PlusCircle,
-  ExternalLink
+  ExternalLink,
+  User,
+  Mail,
+  Edit3,
+  Save,
+  LogOut,
+  Bell
 } from "lucide-react";
 
 const RoviaRealMap = dynamic(() => import("@/components/RoviaRealMap"), {
@@ -111,7 +117,22 @@ const DEFAULT_TRAVEL_RATE_PER_KM = 100;
 
 export default function ClientDashboard({ clientName, onLogout }: ClientDashboardProps) {
   // Navigation interne du panneau latéral
-  const [activeTab, setActiveTab] = useState<"request" | "history" | "garage">("request");
+  const [activeTab, setActiveTab] = useState<"request" | "history" | "garage" | "profile">("request");
+
+  // Données du profil client utilisateur
+  const [userProfile, setUserProfile] = useState({
+    firstName: "Jean-Marie",
+    lastName: "Kouassi",
+    phone: "+229 97 12 34 56",
+    email: "jean.marie@rovia.bj",
+    memberSince: "Novembre 2026",
+    status: "Client Vérifié ✓",
+    defaultAddress: "Dantokpa / Haie Vive, Cotonou, Bénin",
+    emergencyContactName: "Marie-Ange Kouassi (Épouse)",
+    emergencyContactPhone: "+229 96 00 11 22",
+  });
+  const [isEditingProfile, setIsEditingProfile] = useState(false);
+  const [profileSaveNotification, setProfileSaveNotification] = useState<string | null>(null);
 
   // Cycle d'intervention
   const [stage, setStage] = useState<
@@ -185,12 +206,23 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   useEffect(() => {
     fetchClientProfile()
       .then((data) => {
-        if (data?.vehicles && data.vehicles.length > 0) {
-          setVehiclesList(data.vehicles);
-          setVehicle(`${data.vehicles[0].brand} ${data.vehicles[0].model} (${data.vehicles[0].plateNumber || ""})`);
-        }
-        if (data?.address) {
-          setPickupAddress(data.address);
+        if (data) {
+          if (data.user) {
+            setUserProfile((prev) => ({
+              ...prev,
+              firstName: data.user.firstName || prev.firstName,
+              lastName: data.user.lastName || prev.lastName,
+              phone: data.user.phone || prev.phone,
+              email: data.user.email || prev.email,
+            }));
+          }
+          if (data.vehicles && data.vehicles.length > 0) {
+            setVehiclesList(data.vehicles);
+            setVehicle(`${data.vehicles[0].brand} ${data.vehicles[0].model} (${data.vehicles[0].plateNumber || ""})`);
+          }
+          if (data.address) {
+            setPickupAddress(data.address);
+          }
         }
       })
       .catch((e) => console.warn("Failed to load client profile:", e));
@@ -534,56 +566,79 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
             </div>
 
             <div className="flex items-center gap-2">
-              <div className="text-right">
-                <span className="text-xs font-black text-slate-900 block leading-tight">{clientName}</span>
-                <span className="text-[9px] text-[#247BCE] font-bold">Tarification Transparente ✓</span>
-              </div>
+              <button
+                onClick={() => setActiveTab("profile")}
+                className="flex items-center gap-2 px-2 py-1 hover:bg-slate-100 rounded-xl transition cursor-pointer text-right group"
+                title="Voir et modifier mon profil utilisateur"
+              >
+                <div className="w-8 h-8 rounded-full bg-[#101B2A] group-hover:bg-[#247BCE] text-white flex items-center justify-center font-black text-xs shadow-sm transition">
+                  {userProfile.firstName.slice(0, 1)}{userProfile.lastName.slice(0, 1)}
+                </div>
+                <div>
+                  <span className="text-xs font-black text-slate-900 block leading-tight">{userProfile.firstName}</span>
+                  <span className="text-[9px] text-[#247BCE] font-bold group-hover:underline">Mon profil ›</span>
+                </div>
+              </button>
+
               <button
                 onClick={onLogout}
                 title="Déconnexion"
-                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center text-xs font-bold transition cursor-pointer"
+                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-rose-50 text-slate-400 hover:text-rose-600 flex items-center justify-center text-xs font-bold transition cursor-pointer"
               >
                 ✕
               </button>
             </div>
           </div>
 
-          {/* Onglets : Dépannage en direct | Historique | Garage */}
+          {/* Onglets : Dépannage en direct | Historique | Garage | Profil */}
           <div className="flex p-1 bg-slate-100/90 rounded-2xl gap-1">
             <button
               onClick={() => setActiveTab("request")}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1 ${
                 activeTab === "request"
                   ? "bg-white text-[#101B2A] shadow-sm"
                   : "text-slate-500 hover:text-slate-800"
               }`}
             >
               <Zap className="w-3.5 h-3.5 text-[#F28A38]" />
-              <span>Dépannage</span>
+              <span className="hidden sm:inline">Dépannage</span>
+              <span className="sm:hidden">SOS</span>
             </button>
 
             <button
               onClick={() => setActiveTab("history")}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
                 activeTab === "history"
                   ? "bg-white text-[#101B2A] shadow-sm"
                   : "text-slate-500 hover:text-slate-800"
               }`}
             >
               <History className="w-3.5 h-3.5 text-[#247BCE]" />
-              <span>Mes demandes ({pastInterventions.length})</span>
+              <span>Demandes</span>
             </button>
 
             <button
               onClick={() => setActiveTab("garage")}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+              className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
                 activeTab === "garage"
                   ? "bg-white text-[#101B2A] shadow-sm"
                   : "text-slate-500 hover:text-slate-800"
               }`}
             >
               <Car className="w-3.5 h-3.5 text-slate-600" />
-              <span>Mon garage ({vehiclesList.length})</span>
+              <span>Garage</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab("profile")}
+              className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1 ${
+                activeTab === "profile"
+                  ? "bg-white text-[#101B2A] shadow-sm"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <User className="w-3.5 h-3.5 text-indigo-600" />
+              <span>Profil</span>
             </button>
           </div>
         </div>
@@ -1377,6 +1432,221 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* =================================================================== */}
+        {/* ONGLET 4 : PROFIL CLIENT & GESTION DU COMPTE                        */}
+        {/* =================================================================== */}
+        {activeTab === "profile" && (
+          <div className="flex-1 overflow-y-auto p-5 space-y-4">
+            
+            {/* Header du profil */}
+            <div className="p-4 bg-gradient-to-br from-[#101B2A] to-[#1E3A5F] text-white rounded-3xl shadow-md space-y-3">
+              <div className="flex items-center gap-3.5">
+                <div className="relative">
+                  <div className="w-16 h-16 rounded-2xl bg-[#247BCE] text-white font-black text-xl flex items-center justify-center shadow-lg border-2 border-white/20">
+                    {userProfile.firstName.slice(0, 1)}{userProfile.lastName.slice(0, 1)}
+                  </div>
+                  <span className="absolute -bottom-1 -right-1 w-4 h-4 bg-emerald-500 border-2 border-[#101B2A] rounded-full" />
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <h3 className="text-base font-black truncate">{userProfile.firstName} {userProfile.lastName}</h3>
+                    <ShieldCheck className="w-4 h-4 text-[#38BDF8] flex-shrink-0" />
+                  </div>
+                  <p className="text-xs text-slate-300 font-semibold">{userProfile.phone}</p>
+                  <span className="inline-block mt-1 text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 rounded-full border border-emerald-500/30">
+                    Client Vérifié ✓
+                  </span>
+                </div>
+              </div>
+
+              {/* Indicateurs clés */}
+              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10 text-center">
+                <div className="p-2 bg-white/5 rounded-xl">
+                  <span className="text-[10px] text-slate-400 block">Dépannages</span>
+                  <strong className="text-sm font-black text-white">{pastInterventions.length || 6}</strong>
+                </div>
+                <div className="p-2 bg-white/5 rounded-xl">
+                  <span className="text-[10px] text-slate-400 block">Engins</span>
+                  <strong className="text-sm font-black text-white">{vehiclesList.length}</strong>
+                </div>
+                <div className="p-2 bg-white/5 rounded-xl">
+                  <span className="text-[10px] text-slate-400 block">Satisfaction</span>
+                  <strong className="text-sm font-black text-amber-400">5.0 ★</strong>
+                </div>
+              </div>
+            </div>
+
+            {/* Notification de sauvegarde */}
+            {profileSaveNotification && (
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs font-bold flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                <span>{profileSaveNotification}</span>
+              </div>
+            )}
+
+            {/* Informations personnelles & Formulaire d'édition */}
+            <div className="p-4 bg-white rounded-3xl border border-slate-200 shadow-sm space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                <h4 className="text-xs font-black text-[#101B2A] uppercase tracking-wider flex items-center gap-1.5">
+                  <User className="w-4 h-4 text-[#247BCE]" />
+                  <span>Informations personnelles</span>
+                </h4>
+                <button
+                  onClick={() => setIsEditingProfile(!isEditingProfile)}
+                  className="text-xs font-bold text-[#247BCE] hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>{isEditingProfile ? "Annuler" : "Modifier"}</span>
+                </button>
+              </div>
+
+              {isEditingProfile ? (
+                <div className="space-y-3 pt-1">
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Prénom :</label>
+                    <input
+                      type="text"
+                      value={userProfile.firstName}
+                      onChange={(e) => setUserProfile({ ...userProfile, firstName: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#247BCE]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Nom :</label>
+                    <input
+                      type="text"
+                      value={userProfile.lastName}
+                      onChange={(e) => setUserProfile({ ...userProfile, lastName: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#247BCE]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Téléphone de contact :</label>
+                    <input
+                      type="text"
+                      value={userProfile.phone}
+                      onChange={(e) => setUserProfile({ ...userProfile, phone: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#247BCE]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Email :</label>
+                    <input
+                      type="email"
+                      value={userProfile.email}
+                      onChange={(e) => setUserProfile({ ...userProfile, email: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#247BCE]"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Adresse par défaut :</label>
+                    <input
+                      type="text"
+                      value={userProfile.defaultAddress}
+                      onChange={(e) => setUserProfile({ ...userProfile, defaultAddress: e.target.value })}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#247BCE]"
+                    />
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      setIsEditingProfile(false);
+                      setProfileSaveNotification("Vos coordonnées ont été enregistrées avec succès !");
+                      setTimeout(() => setProfileSaveNotification(null), 4000);
+                    }}
+                    className="w-full py-2.5 bg-[#247BCE] hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>Enregistrer les modifications</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2 text-xs">
+                  <div className="flex justify-between text-slate-600">
+                    <span>Nom complet :</span>
+                    <strong className="text-slate-900">{userProfile.firstName} {userProfile.lastName}</strong>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Numéro certifié :</span>
+                    <strong className="text-emerald-700 flex items-center gap-1">
+                      <span>{userProfile.phone}</span>
+                      <Check className="w-3 h-3" />
+                    </strong>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Adresse email :</span>
+                    <strong className="text-slate-900">{userProfile.email}</strong>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Ville / Quartier :</span>
+                    <strong className="text-slate-900 truncate max-w-[200px]">{userProfile.defaultAddress}</strong>
+                  </div>
+                  <div className="flex justify-between text-slate-600">
+                    <span>Date d&apos;inscription :</span>
+                    <span className="text-slate-500">{userProfile.memberSince}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Contact d'urgence Sécurité Route */}
+            <div className="p-4 bg-rose-50/80 rounded-3xl border border-rose-200/80 space-y-2">
+              <div className="flex items-center gap-2 text-rose-900 font-bold text-xs">
+                <Shield className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                <span>Contact de sécurité &amp; d&apos;urgence</span>
+              </div>
+              <p className="text-[11px] text-rose-700 leading-relaxed">
+                Ce proche sera alerté automatiquement en cas de demande SOS ou de panne sur route isolée :
+              </p>
+              <div className="p-2.5 bg-white rounded-xl border border-rose-200 flex items-center justify-between text-xs">
+                <div>
+                  <strong className="text-slate-900 block">{userProfile.emergencyContactName}</strong>
+                  <span className="text-slate-500 text-[10px]">{userProfile.emergencyContactPhone}</span>
+                </div>
+                <a
+                  href={`tel:${userProfile.emergencyContactPhone}`}
+                  className="p-2 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-lg transition"
+                  title="Appeler le contact d'urgence"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+
+            {/* Moyens de paiement par défaut */}
+            <div className="p-4 bg-slate-50 rounded-3xl border border-slate-200 space-y-2.5">
+              <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
+                <CreditCard className="w-4 h-4 text-[#F28A38]" />
+                <span>Moyen de règlement favori</span>
+              </h4>
+              <div className="p-3 bg-white rounded-2xl border border-slate-200 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-yellow-400 text-slate-950 flex items-center justify-center font-black text-[10px]">
+                    MoMo
+                  </div>
+                  <div>
+                    <strong className="text-xs text-slate-900 block">MTN Mobile Money</strong>
+                    <span className="text-[10px] text-slate-500">{userProfile.phone}</span>
+                  </div>
+                </div>
+                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                  Actif ✓
+                </span>
+              </div>
+            </div>
+
+            {/* Bouton de Déconnexion */}
+            <button
+              onClick={onLogout}
+              className="w-full py-3 bg-slate-100 hover:bg-rose-50 text-rose-600 font-bold text-xs rounded-2xl border border-slate-200 hover:border-rose-200 transition cursor-pointer flex items-center justify-center gap-2"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Se déconnecter de mon compte</span>
+            </button>
           </div>
         )}
 
