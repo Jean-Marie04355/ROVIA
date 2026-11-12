@@ -217,17 +217,17 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   // -------------------------------------------------------------------------
   // FORMULES DE CALCUL TARIFAIRE SELON LE CAHIER DES CHARGES
   // -------------------------------------------------------------------------
-  // Frais de déplacement = Distance (km) × 100 FCFA
-  const travelFee = Math.max(100, Math.round(distanceKm * travelRateKm));
+  // Frais de déplacement supprimés : Le déplacement est gratuit / offert !
+  const travelFee = 0;
   
-  // Frais de diagnostic selon catégorie
+  // Frais de diagnostic selon catégorie d'engin
   const currentCategoryConfig = VEHICLE_CATEGORIES_CONFIG[selectedCategory] || VEHICLE_CATEGORIES_CONFIG.voiture;
   const diagnosticFee = currentCategoryConfig.diagFee;
   
-  // Total initial estimé (Déplacement + Diagnostic) - Ne comprend PAS la réparation
-  const initialTotalFee = travelFee + diagnosticFee;
+  // Total initial = Frais de diagnostic uniquement (ne comprend pas la réparation)
+  const initialTotalFee = diagnosticFee;
 
-  // Montant global en cas d'acceptation de la réparation
+  // Montant global en cas d'acceptation de la réparation (Diagnostic + Réparation)
   const fullInterventionTotal = initialTotalFee + mechanicQuotation.repairTotal;
 
   // Montant final payé selon le scénario (devis accepté vs devis refusé)
@@ -303,7 +303,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   // Launch Breakdown Request (Enregistrement en base SQLite)
   const handleLaunchRequest = async () => {
     if (!termsAccepted) {
-      alert("Veuillez accepter les conditions tarifaires (frais de déplacement et de diagnostic) avant de confirmer.");
+      alert("Veuillez accepter les conditions tarifaires (frais de diagnostic sur place) avant de confirmer.");
       return;
     }
 
@@ -312,7 +312,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
     try {
       const res = await createBreakdownRequest({
         breakdownType: `Dépannage ${currentCategoryConfig.name}`,
-        description: `Constat client : ${clientObservation} | Véhicule : ${vehicle} | Frais initiaux : ${initialTotalFee} FCFA (Déplacement: ${travelFee} FCFA + Diagnostic: ${diagnosticFee} FCFA)`,
+        description: `Constat client : ${clientObservation} | Véhicule : ${vehicle} | Frais de diagnostic : ${diagnosticFee} FCFA (Déplacement offert)`,
         latitude: exactCoords.lat,
         longitude: exactCoords.lng,
         addressText: pickupAddress,
@@ -429,7 +429,9 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
         <span className="text-slate-300">•</span>
         <span className="text-[#247BCE]">3 mécaniciens agréés disponibles</span>
         <span className="text-slate-300">•</span>
-        <span className="text-slate-500 font-medium">Tarif : 100 FCFA/km</span>
+        <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 font-black">
+          Déplacement Offert
+        </span>
       </div>
 
       {/* ===================================================================== */}
@@ -693,19 +695,6 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                     </div>
 
                     <div className="space-y-2 text-xs">
-                      {/* Frais de déplacement */}
-                      <div className="flex justify-between items-center text-slate-700">
-                        <div>
-                          <span className="font-bold text-slate-900 block">Frais de déplacement</span>
-                          <span className="text-[10px] text-slate-500">
-                            Distance estimée : {distanceKm} km × 100 FCFA/km
-                          </span>
-                        </div>
-                        <span className="font-black text-slate-900 bg-white px-2 py-1 rounded-lg border border-slate-200">
-                          {travelFee.toLocaleString()} FCFA
-                        </span>
-                      </div>
-
                       {/* Frais de diagnostic */}
                       <div className="flex justify-between items-center text-slate-700">
                         <div>
@@ -721,11 +710,17 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                         </span>
                       </div>
 
+                      {/* Déplacement offert */}
+                      <div className="flex justify-between items-center text-[11px] text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 font-bold">
+                        <span>Frais de déplacement du mécanicien :</span>
+                        <span className="font-black uppercase tracking-wider">OFFERT (0 FCFA)</span>
+                      </div>
+
                       {/* TOTAL INITIAL */}
                       <div className="pt-2 border-t-2 border-dashed border-blue-200 flex justify-between items-center text-sm font-black text-[#101B2A]">
                         <div>
-                          <span>Total Initial Garanti :</span>
-                          <span className="block text-[10px] text-slate-500 font-normal">Déplacement + Diagnostic sur place</span>
+                          <span>Frais initiaux à régler :</span>
+                          <span className="block text-[10px] text-slate-500 font-normal">Diagnostic sur place uniquement</span>
                         </div>
                         <span className="text-lg text-[#F28A38] font-black">
                           {initialTotalFee.toLocaleString()} FCFA
@@ -737,7 +732,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                     <div className="p-2.5 bg-blue-100/40 rounded-xl border border-blue-200/60 text-[11px] text-slate-700 leading-snug flex items-start gap-2">
                       <Info className="w-4 h-4 text-[#247BCE] flex-shrink-0 mt-0.5" />
                       <div>
-                        <strong>Ce montant ne comprend pas la réparation.</strong> Le prix de réparation sera chiffré par devis détaillé après examen sur place. Aucun engagement sans votre accord.
+                        <strong>Ce montant ne comprend pas la réparation.</strong> Le prix de réparation sera chiffré par devis détaillé après examen sur place. Aucun engagement sans votre accord explicite.
                       </div>
                     </div>
 
@@ -750,7 +745,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                         className="mt-0.5 w-4 h-4 rounded text-[#247BCE] focus:ring-0 cursor-pointer"
                       />
                       <span className="text-[11px] text-slate-700 font-bold leading-tight">
-                        J&apos;accepte les conditions tarifaires (Déplacement et diagnostic dus à l&apos;arrivée du mécanicien).
+                        J&apos;accepte les conditions tarifaires (Frais de diagnostic de {initialTotalFee.toLocaleString()} FCFA dus à l&apos;arrivée du mécanicien).
                       </span>
                     </label>
                   </div>
@@ -934,12 +929,12 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
 
                     <div className="pt-2 border-t-2 border-slate-200 space-y-1 text-slate-600">
                       <div className="flex justify-between text-[11px]">
-                        <span>Frais de déplacement ({distanceKm} km × 100 F) :</span>
-                        <span>{travelFee.toLocaleString()} FCFA</span>
-                      </div>
-                      <div className="flex justify-between text-[11px]">
-                        <span>Frais de diagnostic ({currentCategoryConfig.shortName}) :</span>
+                        <span>Frais de diagnostic sur place ({currentCategoryConfig.shortName}) :</span>
                         <span>{diagnosticFee.toLocaleString()} FCFA</span>
+                      </div>
+                      <div className="flex justify-between text-[11px] text-emerald-700 font-bold">
+                        <span>Frais de déplacement :</span>
+                        <span>OFFERTS (0 FCFA)</span>
                       </div>
                       <div className="pt-2 border-t border-slate-300 flex justify-between font-black text-sm text-[#101B2A]">
                         <span>Total Général Intervention :</span>
@@ -962,7 +957,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                       className="w-full py-3 px-4 bg-slate-100 hover:bg-rose-50 text-rose-700 font-bold text-xs rounded-xl border border-slate-200 hover:border-rose-200 transition cursor-pointer flex items-center justify-center gap-2"
                     >
                       <XCircle className="w-4 h-4" />
-                      <span>Refuser la réparation (Payer seulement {initialTotalFee.toLocaleString()} FCFA)</span>
+                      <span>Refuser la réparation (Régler diagnostic seul : {initialTotalFee.toLocaleString()} FCFA)</span>
                     </button>
                   </div>
                 </div>
@@ -978,7 +973,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                     </div>
                     <p className="text-xs text-rose-700 leading-relaxed">
                       Conformément aux conditions acceptées avant votre demande, aucune réparation n&apos;est entreprise.
-                      Seuls les frais de déplacement ({travelFee.toLocaleString()} FCFA) et de diagnostic ({diagnosticFee.toLocaleString()} FCFA) sont dus.
+                      Seuls les frais de diagnostic ({diagnosticFee.toLocaleString()} FCFA) sont dus au mécanicien pour son inspection sur place.
                     </p>
                     <div className="p-2.5 bg-white rounded-xl border border-rose-100 text-[11px] text-slate-700 font-medium">
                       📋 <strong>Compte-rendu technique remis :</strong> Panne constatée « {mechanicQuotation.faultIdentified} ». Vous pouvez solliciter un autre atelier.
@@ -988,7 +983,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                   <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex justify-between items-center text-xs">
                     <div>
                       <span className="font-bold text-slate-900 block">Montant final à régler :</span>
-                      <span className="text-[10px] text-slate-500">Déplacement ({travelFee} F) + Diagnostic ({diagnosticFee} F)</span>
+                      <span className="text-[10px] text-slate-500">Diagnostic sur place ({currentCategoryConfig.shortName})</span>
                     </div>
                     <span className="text-base font-black text-slate-900">{initialTotalFee.toLocaleString()} FCFA</span>
                   </div>
@@ -1050,11 +1045,11 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
 
                       <div className="pt-2 border-t border-slate-100 space-y-1">
                         <div className="flex justify-between text-slate-600">
-                          <span>• Frais de déplacement ({distanceKm} km × 100 F) :</span>
-                          <span>{travelFee.toLocaleString()} FCFA</span>
+                          <span>• Frais de déplacement du mécanicien :</span>
+                          <span className="text-emerald-700 font-bold">OFFERT (0 FCFA)</span>
                         </div>
                         <div className="flex justify-between text-slate-600">
-                          <span>• Frais de diagnostic ({currentCategoryConfig.shortName}) :</span>
+                          <span>• Frais de diagnostic sur place ({currentCategoryConfig.shortName}) :</span>
                           <span>{diagnosticFee.toLocaleString()} FCFA</span>
                         </div>
                         {isQuotationAccepted ? (

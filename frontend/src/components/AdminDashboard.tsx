@@ -204,9 +204,9 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
 
         <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-            Tarif déplacement
+            Frais de déplacement
           </span>
-          <p className="text-2xl font-black text-[#247BCE] mt-1">{travelRateKm} F / km</p>
+          <p className="text-2xl font-black text-emerald-600 mt-1">Offerts (0 F)</p>
         </div>
 
         <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm">
@@ -373,48 +373,28 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
             <div className="flex items-center justify-between border-b pb-3">
               <div>
                 <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider flex items-center gap-2">
-                  <Navigation className="w-4 h-4 text-[#247BCE]" />
+                  <Navigation className="w-4 h-4 text-emerald-600" />
                   <span>1. Frais de déplacement du mécanicien</span>
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Formule officielle : Distance routière (km) × Tarif kilométrique
+                  Politique tarifaire : Déplacement 100% offert au client sur toute l&apos;agglomération
                 </p>
               </div>
-              <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                Calcul automatique
+              <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 uppercase">
+                Déplacement Offert
               </span>
             </div>
 
-            <div className="max-w-md space-y-3">
-              <label className="block text-xs font-bold text-slate-700">
-                Tarif kilométrique officiel (FCFA / km) :
-              </label>
-              <div className="flex items-center gap-3">
-                <input
-                  type="number"
-                  value={travelRateKm}
-                  onChange={(e) => setTravelRateKm(Number(e.target.value))}
-                  className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-black text-slate-900 focus:outline-none focus:border-indigo-600 w-36"
-                />
-                <span className="text-xs font-bold text-slate-500">FCFA par kilomètre</span>
+            <div className="p-4 bg-emerald-50/70 border border-emerald-200 rounded-2xl flex items-center justify-between">
+              <div>
+                <span className="text-xs font-bold text-emerald-900 block">Tarification appliquée :</span>
+                <span className="text-[11px] text-emerald-700 font-medium">
+                  Le client ne paie aucun frais kilométrique. Seuls les frais de diagnostic et les réparations validées sont facturés.
+                </span>
               </div>
-            </div>
-
-            {/* Exemples de calcul automatique */}
-            <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
-              <span className="text-xs font-bold text-slate-700 block">
-                Exemples de facturation client calculés à {travelRateKm} FCFA/km :
+              <span className="text-base font-black text-emerald-700 bg-white px-3 py-1 rounded-xl border border-emerald-200 shadow-2xs">
+                0 FCFA
               </span>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-                {[2, 5, 8, 10, 15, 20, 30, 50].map((km) => (
-                  <div key={km} className="p-2.5 bg-white rounded-xl border border-slate-200">
-                    <span className="text-slate-500 font-semibold">{km} km :</span>
-                    <strong className="text-slate-900 block font-black">
-                      {(km * travelRateKm).toLocaleString()} FCFA
-                    </strong>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
 

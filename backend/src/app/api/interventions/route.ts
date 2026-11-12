@@ -32,7 +32,7 @@ export async function GET() {
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    const { requestId, mechanicId, diagnosticFee = 3000, travelFee = 800 } = body;
+    const { requestId, mechanicId, diagnosticFee = 3000, travelFee = 0 } = body;
 
     // Get mechanic or default to first approved
     let mechanic = await prisma.mechanicProfile.findFirst({
