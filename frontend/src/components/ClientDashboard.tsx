@@ -1589,64 +1589,42 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
         )}
 
         {/* =================================================================== */}
-        {/* ONGLET 4 : PROFIL CLIENT & GESTION DU COMPTE                        */}
+        {/* ONGLET 4 : PROFIL CLIENT ÉPURÉ & SIMPLE                             */}
         {/* =================================================================== */}
         {activeTab === "profile" && (
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
             
-            {/* Header du profil */}
-            <div className="p-4 bg-gradient-to-br from-[#101B2A] to-[#1E3A5F] text-white rounded-3xl shadow-md space-y-3">
-              <div className="flex items-center gap-3.5">
-                <div className="relative">
-                  <div className="w-16 h-16 rounded-2xl bg-[#247BCE] text-white font-black text-xl flex items-center justify-center shadow-lg border-2 border-white/20">
-                    {userProfile.firstName.slice(0, 1)}{userProfile.lastName.slice(0, 1)}
-                  </div>
-                  <span className="absolute -bottom-1 -right-1 w-4 h-4 bg-emerald-500 border-2 border-[#101B2A] rounded-full" />
-                </div>
-
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <h3 className="text-base font-black truncate">{userProfile.firstName} {userProfile.lastName}</h3>
-                    <ShieldCheck className="w-4 h-4 text-[#38BDF8] flex-shrink-0" />
-                  </div>
-                  <p className="text-xs text-slate-300 font-semibold">{userProfile.phone}</p>
-                  <span className="inline-block mt-1 text-[10px] font-black uppercase tracking-wider bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 rounded-full border border-emerald-500/30">
-                    Client Vérifié ✓
-                  </span>
-                </div>
+            {/* Carte identité client épurée */}
+            <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-sm text-center space-y-3">
+              <div className="w-20 h-20 rounded-full bg-[#101B2A] text-white font-black text-2xl mx-auto flex items-center justify-center shadow-md">
+                {userProfile.firstName.slice(0, 1)}{userProfile.lastName.slice(0, 1)}
               </div>
 
-              {/* Indicateurs clés */}
-              <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10 text-center">
-                <div className="p-2 bg-white/5 rounded-xl">
-                  <span className="text-[10px] text-slate-400 block">Dépannages</span>
-                  <strong className="text-sm font-black text-white">{pastInterventions.length || 6}</strong>
-                </div>
-                <div className="p-2 bg-white/5 rounded-xl">
-                  <span className="text-[10px] text-slate-400 block">Engins</span>
-                  <strong className="text-sm font-black text-white">{vehiclesList.length}</strong>
-                </div>
-                <div className="p-2 bg-white/5 rounded-xl">
-                  <span className="text-[10px] text-slate-400 block">Satisfaction</span>
-                  <strong className="text-sm font-black text-amber-400">5.0 ★</strong>
-                </div>
+              <div>
+                <h3 className="text-base font-black text-slate-900">
+                  {userProfile.firstName} {userProfile.lastName}
+                </h3>
+                <p className="text-xs text-slate-500 font-semibold mt-0.5">
+                  {userProfile.phone}
+                </p>
+                <span className="inline-block mt-2 text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                  Client Vérifié ✓
+                </span>
               </div>
             </div>
 
-            {/* Notification de sauvegarde */}
+            {/* Notification de mise à jour */}
             {profileSaveNotification && (
-              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs font-bold flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 flex-shrink-0" />
-                <span>{profileSaveNotification}</span>
+              <div className="p-3 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-2xl text-xs font-bold text-center animate-fade-in">
+                {profileSaveNotification}
               </div>
             )}
 
-            {/* Informations personnelles & Formulaire d'édition */}
-            <div className="p-4 bg-white rounded-3xl border border-slate-200 shadow-sm space-y-3">
+            {/* Coordonnées & Modification simple */}
+            <div className="p-5 bg-white rounded-3xl border border-slate-200 shadow-sm space-y-3">
               <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                <h4 className="text-xs font-black text-[#101B2A] uppercase tracking-wider flex items-center gap-1.5">
-                  <User className="w-4 h-4 text-[#247BCE]" />
-                  <span>Informations personnelles</span>
+                <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                  Mes coordonnées
                 </h4>
                 <button
                   onClick={() => setIsEditingProfile(!isEditingProfile)}
@@ -1660,25 +1638,24 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
               {isEditingProfile ? (
                 <div className="space-y-3 pt-1">
                   <div>
-                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Prénom :</label>
+                    <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Prénom & Nom</label>
                     <input
                       type="text"
-                      value={userProfile.firstName}
-                      onChange={(e) => setUserProfile({ ...userProfile, firstName: e.target.value })}
+                      value={`${userProfile.firstName} ${userProfile.lastName}`}
+                      onChange={(e) => {
+                        const parts = e.target.value.split(" ");
+                        setUserProfile({
+                          ...userProfile,
+                          firstName: parts[0] || "",
+                          lastName: parts.slice(1).join(" ") || "",
+                        });
+                      }}
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#247BCE]"
                     />
                   </div>
+
                   <div>
-                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Nom :</label>
-                    <input
-                      type="text"
-                      value={userProfile.lastName}
-                      onChange={(e) => setUserProfile({ ...userProfile, lastName: e.target.value })}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#247BCE]"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Téléphone de contact :</label>
+                    <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Numéro de téléphone</label>
                     <input
                       type="text"
                       value={userProfile.phone}
@@ -1686,8 +1663,9 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#247BCE]"
                     />
                   </div>
+
                   <div>
-                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Email :</label>
+                    <label className="text-[10px] font-bold text-slate-400 uppercase block mb-1">Adresse email</label>
                     <input
                       type="email"
                       value={userProfile.email}
@@ -1695,101 +1673,39 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                       className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#247BCE]"
                     />
                   </div>
-                  <div>
-                    <label className="text-[10px] font-bold text-slate-500 uppercase block mb-1">Adresse par défaut :</label>
-                    <input
-                      type="text"
-                      value={userProfile.defaultAddress}
-                      onChange={(e) => setUserProfile({ ...userProfile, defaultAddress: e.target.value })}
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-[#247BCE]"
-                    />
-                  </div>
 
                   <button
                     onClick={() => {
                       setIsEditingProfile(false);
-                      setProfileSaveNotification("Vos coordonnées ont été enregistrées avec succès !");
-                      setTimeout(() => setProfileSaveNotification(null), 4000);
+                      setProfileSaveNotification("Vos coordonnées ont été enregistrées !");
+                      setTimeout(() => setProfileSaveNotification(null), 3000);
                     }}
-                    className="w-full py-2.5 bg-[#247BCE] hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer"
+                    className="w-full py-2.5 bg-[#247BCE] hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow-md transition flex items-center justify-center gap-1.5 cursor-pointer mt-2"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span>Enregistrer les modifications</span>
+                    <span>Enregistrer</span>
                   </button>
                 </div>
               ) : (
-                <div className="space-y-2 text-xs">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Nom complet :</span>
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex justify-between py-1 border-b border-slate-50">
+                    <span className="text-slate-500">Nom :</span>
                     <strong className="text-slate-900">{userProfile.firstName} {userProfile.lastName}</strong>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Numéro certifié :</span>
-                    <strong className="text-emerald-700 flex items-center gap-1">
-                      <span>{userProfile.phone}</span>
-                      <Check className="w-3 h-3" />
-                    </strong>
+                  <div className="flex justify-between py-1 border-b border-slate-50">
+                    <span className="text-slate-500">Téléphone :</span>
+                    <strong className="text-slate-900">{userProfile.phone}</strong>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Adresse email :</span>
+                  <div className="flex justify-between py-1 border-b border-slate-50">
+                    <span className="text-slate-500">Email :</span>
                     <strong className="text-slate-900">{userProfile.email}</strong>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Ville / Quartier :</span>
-                    <strong className="text-slate-900 truncate max-w-[200px]">{userProfile.defaultAddress}</strong>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Date d&apos;inscription :</span>
-                    <span className="text-slate-500">{userProfile.memberSince}</span>
+                  <div className="flex justify-between py-1">
+                    <span className="text-slate-500">Véhicule :</span>
+                    <strong className="text-[#247BCE]">{vehicle}</strong>
                   </div>
                 </div>
               )}
-            </div>
-
-            {/* Contact d'urgence Sécurité Route */}
-            <div className="p-4 bg-rose-50/80 rounded-3xl border border-rose-200/80 space-y-2">
-              <div className="flex items-center gap-2 text-rose-900 font-bold text-xs">
-                <Shield className="w-4 h-4 text-rose-600 flex-shrink-0" />
-                <span>Contact de sécurité &amp; d&apos;urgence</span>
-              </div>
-              <p className="text-[11px] text-rose-700 leading-relaxed">
-                Ce proche sera alerté automatiquement en cas de demande SOS ou de panne sur route isolée :
-              </p>
-              <div className="p-2.5 bg-white rounded-xl border border-rose-200 flex items-center justify-between text-xs">
-                <div>
-                  <strong className="text-slate-900 block">{userProfile.emergencyContactName}</strong>
-                  <span className="text-slate-500 text-[10px]">{userProfile.emergencyContactPhone}</span>
-                </div>
-                <a
-                  href={`tel:${userProfile.emergencyContactPhone}`}
-                  className="p-2 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-lg transition"
-                  title="Appeler le contact d'urgence"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                </a>
-              </div>
-            </div>
-
-            {/* Moyens de paiement par défaut */}
-            <div className="p-4 bg-slate-50 rounded-3xl border border-slate-200 space-y-2.5">
-              <h4 className="text-xs font-black text-slate-900 uppercase tracking-wider flex items-center gap-1.5">
-                <CreditCard className="w-4 h-4 text-[#F28A38]" />
-                <span>Moyen de règlement favori</span>
-              </h4>
-              <div className="p-3 bg-white rounded-2xl border border-slate-200 flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-yellow-400 text-slate-950 flex items-center justify-center font-black text-[10px]">
-                    MoMo
-                  </div>
-                  <div>
-                    <strong className="text-xs text-slate-900 block">MTN Mobile Money</strong>
-                    <span className="text-[10px] text-slate-500">{userProfile.phone}</span>
-                  </div>
-                </div>
-                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                  Actif ✓
-                </span>
-              </div>
             </div>
 
             {/* Bouton de Déconnexion */}
@@ -1798,7 +1714,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
               className="w-full py-3 bg-slate-100 hover:bg-rose-50 text-rose-600 font-bold text-xs rounded-2xl border border-slate-200 hover:border-rose-200 transition cursor-pointer flex items-center justify-center gap-2"
             >
               <LogOut className="w-4 h-4" />
-              <span>Se déconnecter de mon compte</span>
+              <span>Se déconnecter</span>
             </button>
           </div>
         )}
