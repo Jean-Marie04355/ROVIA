@@ -525,7 +525,7 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                 <Crosshair className="w-3 h-3 text-emerald-600" /> {gpsStatusText}
               </span>
               <span className="text-[10px] text-slate-400 font-semibold hidden md:inline">
-                {clientCoords.lat.toFixed(4)}° N, {clientCoords.lng.toFixed(4)}° W
+                {clientCoords.lat.toFixed(4)}° N, {clientCoords.lng >= 0 ? `${clientCoords.lng.toFixed(4)}° E` : `${Math.abs(clientCoords.lng).toFixed(4)}° W`}
               </span>
             </div>
             <h4 className="text-xs sm:text-sm font-black text-[#101B2A] truncate mt-0.5">
@@ -1414,7 +1414,7 @@ export default function RoviaClientHome({ clientName, onStartRequest, onLogout }
                     <span>Radar GPS &amp; Surveillance en direct</span>
                   </h3>
                   <p className="text-xs text-slate-500 font-medium">
-                    Coordonnées précises : {clientCoords.lat.toFixed(4)}° N, {clientCoords.lng.toFixed(4)}° W
+                    Coordonnées précises : {clientCoords.lat.toFixed(4)}° N, {clientCoords.lng >= 0 ? `${clientCoords.lng.toFixed(4)}° E` : `${Math.abs(clientCoords.lng).toFixed(4)}° W`}
                   </p>
                 </div>
                 <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200 flex items-center gap-1.5">

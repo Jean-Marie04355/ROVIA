@@ -88,6 +88,7 @@ export default function RoviaRealMap({
     // Map click handler to pick location without losing reference
     map.on("click", (e: L.LeafletMouseEvent) => {
       if (interactive && onMapClickLocationRef.current) {
+        map.panTo([e.latlng.lat, e.latlng.lng], { animate: true, duration: 0.6 });
         onMapClickLocationRef.current({ lat: e.latlng.lat, lng: e.latlng.lng });
       }
     });
@@ -136,6 +137,7 @@ export default function RoviaRealMap({
         accuracyCircleRef.current.setLatLng([lat, lng]);
         accuracyCircleRef.current.setRadius(Math.max(accuracy, 25));
       }
+      map.panTo([lat, lng], { animate: true, duration: 0.7 });
       return;
     }
 
@@ -169,6 +171,7 @@ export default function RoviaRealMap({
         if (accuracyCircleRef.current) {
           accuracyCircleRef.current.setLatLng(newPos);
         }
+        map.panTo([newPos.lat, newPos.lng], { animate: true, duration: 0.5 });
         onMapClickLocation({ lat: newPos.lat, lng: newPos.lng });
       });
     }

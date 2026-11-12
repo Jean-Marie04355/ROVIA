@@ -86,15 +86,22 @@ export const VEHICLE_CATEGORIES_CONFIG: Record<string, {
   autre: { name: "Autre équipement", shortName: "Autre", icon: "🔧", diagFee: 2000, desc: "Quad, bateau, matériel spécifique" },
 };
 
-// Repères géographiques officiels de Cotonou pour stabilisation immédiate
+// Repères géographiques officiels et précis de Cotonou
 export const COTONOU_LANDMARKS = [
   { name: "Dantokpa", fullName: "Grand Marché Dantokpa, Cotonou, Bénin", lat: 6.3685, lng: 2.4332 },
   { name: "Haie Vive", fullName: "Haie Vive / Les Cocotiers, Cotonou, Bénin", lat: 6.3578, lng: 2.4034 },
-  { name: "Sainte Rita", fullName: "Sainte Rita / Étoile Rouge, Cotonou, Bénin", lat: 6.3712, lng: 2.3985 },
+  { name: "Étoile Rouge", fullName: "Place de l'Étoile Rouge, Cotonou, Bénin", lat: 6.3695, lng: 2.4080 },
+  { name: "Sainte Rita", fullName: "Sainte Rita, Cotonou, Bénin", lat: 6.3712, lng: 2.3985 },
+  { name: "Cadjehoun", fullName: "Cadjehoun / Aéroport, Cotonou, Bénin", lat: 6.3621, lng: 2.4112 },
   { name: "Ganhi", fullName: "Ganhi, Zone Commerciale & Port, Cotonou, Bénin", lat: 6.3582, lng: 2.4312 },
-  { name: "Fidjrossè", fullName: "Fidjrossè / Plage, Cotonou, Bénin", lat: 6.3541, lng: 2.3689 },
   { name: "Akpakpa", fullName: "Akpakpa PK3 / Avotrou, Cotonou, Bénin", lat: 6.3745, lng: 2.4589 },
-  { name: "Cadjehoun", fullName: "Cadjehoun / Camp Guézo, Cotonou, Bénin", lat: 6.3621, lng: 2.4112 },
+  { name: "Fidjrossè", fullName: "Fidjrossè / Plage, Cotonou, Bénin", lat: 6.3541, lng: 2.3689 },
+  { name: "Gbégamey", fullName: "Gbégamey / Camp Guézo, Cotonou, Bénin", lat: 6.3660, lng: 2.4150 },
+  { name: "Aidjèdo", fullName: "Aidjèdo / Vêdoko, Cotonou, Bénin", lat: 6.3818, lng: 2.4190 },
+  { name: "Ménontin", fullName: "Ménontin / Stade Mathieu Kérékou, Cotonou, Bénin", lat: 6.3850, lng: 2.3920 },
+  { name: "Agla", fullName: "Agla / Les Pylônes, Cotonou, Bénin", lat: 6.3720, lng: 2.3780 },
+  { name: "Saint-Michel", fullName: "Saint-Michel / Église, Cotonou, Bénin", lat: 6.3645, lng: 2.4245 },
+  { name: "Godomey", fullName: "Godomey / Échangeur, Cotonou, Bénin", lat: 6.3980, lng: 2.3450 },
 ];
 
 // Calcul de distance routière urbaine haversine calibrée
@@ -170,6 +177,8 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   const [currentInterventionId, setCurrentInterventionId] = useState<string | null>(null);
   const [isCommModalOpen, setIsCommModalOpen] = useState(false);
   const [commModalTab, setCommModalTab] = useState<"chat" | "call">("chat");
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
   
   // Mécanicien assigné en direct par le système de dispatch (premier à accepter)
   const [assignedMechanic, setAssignedMechanic] = useState({
@@ -239,6 +248,17 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
       .catch((e) => console.warn("Failed to load breakdown requests:", e));
   }, []);
 
+  // Fermer la liste déroulante de recherche lors d'un clic en dehors
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(event.target as Node)) {
+        setIsSearchOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
+
   // Synchronisation intelligente de l'engin sélectionné
   const handleSelectCategory = (catKey: string) => {
     setSelectedCategory(catKey);
@@ -303,10 +323,11 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
     } catch (e) {
       console.warn("Reverse geocode error:", e);
     }
-    setPickupAddress(`Cotonou, Bénin (${lat.toFixed(4)}°N, ${lng.toFixed(4)}°E)`);
+    const lngStr = lng >= 0 ? `${lng.toFixed(4)}°E` : `${Math.abs(lng).toFixed(4)}°W`;
+    setPickupAddress(`Cotonou, Bénin (${lat.toFixed(4)}°N, ${lngStr})`);
   };
 
-  // Geolocation trigger stabilisé
+  // Geolocation trigger stabilisé et calibré
   const handleGetLocation = () => {
     if (typeof window !== "undefined" && navigator.geolocation) {
       setIsLocating(true);
@@ -316,14 +337,22 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
           const lat = pos.coords.latitude;
           const lng = pos.coords.longitude;
           const accuracy = Math.round(pos.coords.accuracy || 15);
-          handleUpdateLocation(lat, lng, accuracy);
+
+          // Si les coordonnées sont bien dans la zone Cotonou / Bénin
+          const isBenin = lat >= 6.1 && lat <= 6.6 && lng >= 2.0 && lng <= 2.7;
+          if (isBenin) {
+            handleUpdateLocation(lat, lng, accuracy);
+          } else {
+            // Hors Bénin ou IP imprécise : calibration sur le point de référence central Cotonou (Dantokpa)
+            handleUpdateLocation(6.3685, 2.4332, 15, "Grand Marché Dantokpa, Cotonou, Bénin");
+          }
         },
         (err) => {
           setIsLocating(false);
           console.warn("GPS error fallback:", err);
-          handleUpdateLocation(6.3685, 2.4332, 25, "Dantokpa, Cotonou, Bénin");
+          handleUpdateLocation(6.3685, 2.4332, 25, "Grand Marché Dantokpa, Cotonou, Bénin");
         },
-        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+        { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 }
       );
     }
   };
@@ -651,29 +680,87 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
         {/* =================================================================== */}
         {activeTab === "request" && (
           <>
-            {/* Barre de localisation stabilisée & Repères */}
-            <div className="px-5 py-3 bg-slate-50/90 border-b border-slate-100 space-y-2">
+            {/* Barre de localisation stabilisée, Recherche & Repères Cotonou */}
+            <div ref={searchContainerRef} className="px-5 py-3 bg-slate-50/90 border-b border-slate-100 space-y-2 relative">
               <div className="flex items-center gap-2.5">
                 <div className="w-3 h-3 rounded-full bg-[#247BCE] flex-shrink-0 ring-4 ring-blue-100" />
-                <div className="flex-1 min-w-0">
+                <div className="flex-1 min-w-0 relative">
                   <div className="flex items-center justify-between">
-                    <span className="text-[9px] uppercase font-black text-slate-400 tracking-wider">Lieu de la panne</span>
+                    <span className="text-[9px] uppercase font-black text-slate-400 tracking-wider">Lieu précis de la panne</span>
                     <span className="text-[9px] text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
-                      Position verrouillée ✓
+                      GPS Verrouillé ✓
                     </span>
                   </div>
-                  <input
-                    type="text"
-                    value={pickupAddress}
-                    onChange={(e) => setPickupAddress(e.target.value)}
-                    className="text-xs font-bold text-slate-900 bg-transparent w-full focus:outline-none truncate"
-                    placeholder="Position exacte du véhicule en panne..."
-                  />
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="text"
+                      value={pickupAddress}
+                      onChange={(e) => {
+                        setPickupAddress(e.target.value);
+                        setIsSearchOpen(true);
+                      }}
+                      onFocus={() => setIsSearchOpen(true)}
+                      className="text-xs font-bold text-slate-900 bg-transparent w-full focus:outline-none truncate"
+                      placeholder="Rechercher un quartier ou repère à Cotonou..."
+                    />
+                    {pickupAddress && (
+                      <button
+                        onClick={() => {
+                          setPickupAddress("");
+                          setIsSearchOpen(true);
+                        }}
+                        className="text-slate-400 hover:text-slate-600 text-xs px-1 cursor-pointer"
+                        title="Effacer"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Dropdown d'autocomplétion des quartiers et repères de Cotonou */}
+                  {isSearchOpen && (
+                    <div className="absolute top-full left-0 right-0 mt-2 z-50 bg-white rounded-2xl shadow-2xl border border-slate-200 max-h-60 overflow-y-auto p-1.5 space-y-1 animate-scale-up">
+                      <div className="px-3 py-1 text-[10px] font-black uppercase tracking-wider text-slate-400 flex items-center justify-between">
+                        <span>Sélectionner votre position à Cotonou</span>
+                        <span className="text-[#247BCE]">14 quartiers</span>
+                      </div>
+                      {COTONOU_LANDMARKS.filter((lm) =>
+                        !pickupAddress ||
+                        lm.name.toLowerCase().includes(pickupAddress.toLowerCase()) ||
+                        lm.fullName.toLowerCase().includes(pickupAddress.toLowerCase())
+                      ).map((lm) => (
+                        <button
+                          key={lm.name}
+                          onClick={() => {
+                            handleUpdateLocation(lm.lat, lm.lng, 15, lm.fullName);
+                            setIsSearchOpen(false);
+                          }}
+                          className="w-full text-left px-3 py-2 hover:bg-blue-50 rounded-xl transition flex items-center justify-between group cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <MapPin className="w-4 h-4 text-[#247BCE] flex-shrink-0 group-hover:scale-110 transition-transform" />
+                            <div className="truncate">
+                              <span className="text-xs font-black text-slate-900 group-hover:text-[#247BCE] block truncate">
+                                {lm.name}
+                              </span>
+                              <span className="text-[10px] text-slate-500 block truncate">
+                                {lm.fullName}
+                              </span>
+                            </div>
+                          </div>
+                          <span className="text-[10px] text-slate-400 font-mono font-semibold flex-shrink-0 ml-2">
+                            {lm.lat.toFixed(4)}°N
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
+
                 <button
                   onClick={handleGetLocation}
                   disabled={isLocating}
-                  title="Détecter ma position GPS"
+                  title="Recaler sur ma position GPS"
                   className={`p-2 rounded-xl text-[#247BCE] shadow-sm border border-slate-200/80 transition cursor-pointer active:scale-95 ${
                     isLocating ? "bg-blue-100 animate-spin" : "bg-white hover:bg-slate-50"
                   }`}
@@ -682,20 +769,31 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                 </button>
               </div>
 
-              {/* Repères Cotonou & Aide stabilisation */}
+              {/* Repères Cotonou & Sélection rapide 1-clic */}
               <div className="pt-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
                 <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider flex-shrink-0">
                   📍 Quartiers :
                 </span>
-                {COTONOU_LANDMARKS.map((lm) => (
-                  <button
-                    key={lm.name}
-                    onClick={() => handleUpdateLocation(lm.lat, lm.lng, 15, lm.fullName)}
-                    className="px-2 py-0.5 bg-white hover:bg-blue-50 hover:text-[#247BCE] hover:border-blue-300 text-slate-700 text-[10px] font-bold rounded-lg border border-slate-200/80 whitespace-nowrap transition cursor-pointer shadow-2xs flex-shrink-0 active:scale-95"
-                  >
-                    {lm.name}
-                  </button>
-                ))}
+                {COTONOU_LANDMARKS.map((lm) => {
+                  const isSelected =
+                    Math.abs(exactCoords.lat - lm.lat) < 0.003 && Math.abs(exactCoords.lng - lm.lng) < 0.003;
+                  return (
+                    <button
+                      key={lm.name}
+                      onClick={() => {
+                        handleUpdateLocation(lm.lat, lm.lng, 15, lm.fullName);
+                        setIsSearchOpen(false);
+                      }}
+                      className={`px-2.5 py-1 text-[10px] font-bold rounded-lg border whitespace-nowrap transition cursor-pointer flex-shrink-0 active:scale-95 ${
+                        isSelected
+                          ? "bg-[#247BCE] text-white border-[#247BCE] shadow-sm"
+                          : "bg-white hover:bg-blue-50 hover:text-[#247BCE] hover:border-blue-300 text-slate-700 border-slate-200/80"
+                      }`}
+                    >
+                      {lm.name}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
