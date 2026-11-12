@@ -43,6 +43,7 @@ import {
   updateMechanicAvailability,
   fetchBreakdownRequests,
   acceptBreakdownRequest,
+  cancelInterventionByMechanic,
   updateInterventionStep,
   fetchMechanicStats,
   fetchInterventionsList
@@ -312,10 +313,17 @@ export default function RoviaMechanicHome({
   // -------------------------------------------------------------------------
   const handleAcceptRequest = async (req: IncomingRequest) => {
     try {
-      // 1. Post to SQLite
+      // 1. Post to SQLite avec verrou de concurrence (premier arrivé, premier servi)
       const res = await acceptBreakdownRequest(req.id, mechanicId || undefined);
+
+      if (res?.alreadyTaken) {
+        alert("⚠️ Trop tard ! Cette demande vient d'être prise en charge par un autre dépanneur.");
+        setRequestsList((prev) => prev.filter((r) => r.id !== req.id));
+        return;
+      }
+
       const interventionId = res?.data?.id || `INT-${Date.now().toString().slice(-6)}`;
-      const quoteAmount = res?.data?.quotation?.totalAmount || 25000;
+      const quoteAmount = res?.data?.quotation?.totalAmount || 3000;
 
       // 2. Set active intervention
       setActiveIntervention({
@@ -323,8 +331,8 @@ export default function RoviaMechanicHome({
         request: req,
         step: 1,
         quoteAmount,
-        quoteDiagnostic: 5000,
-        quoteParts: 20000,
+        quoteDiagnostic: 3000,
+        quoteParts: 0,
       });
 
       // 3. Remove from local queue & switch tab
@@ -351,6 +359,23 @@ export default function RoviaMechanicHome({
       }
     } catch (e) {
       console.warn("Error accepting request:", e);
+    }
+  };
+
+  // Rejeter ou annuler la mission en cours -> Libère la demande et la remet en diffusion ("SEARCHING") pour les autres mécaniciens !
+  const handleCancelMission = async () => {
+    if (!activeIntervention) return;
+    const confirmCancel = confirm("Voulez-vous vraiment rejeter cette mission ?\n\nElle sera immédiatement re-diffusée aux autres dépanneurs disponibles.");
+    if (!confirmCancel) return;
+
+    try {
+      await cancelInterventionByMechanic(activeIntervention.id, activeIntervention.request.id);
+      setActiveIntervention(null);
+      setActiveTab("home");
+      await loadBreakdownRequests();
+      alert("Mission annulée. La demande a été re-diffusée à tous les autres mécaniciens disponibles.");
+    } catch (e) {
+      console.warn("Cancel mission error:", e);
     }
   };
 
@@ -919,6 +944,14 @@ export default function RoviaMechanicHome({
                     className="col-span-2 sm:col-span-1 py-3 px-4 bg-[#F28A38] hover:bg-[#E07A2A] text-white font-black text-xs rounded-xl flex items-center justify-center gap-1.5 transition shadow-lg shadow-[#F28A38]/30 cursor-pointer active:scale-95"
                   >
                     <span>{activeIntervention.step === 5 ? "Clôturer ✓" : "Étape suivante →"}</span>
+                  </button>
+
+                  {/* Bouton de rejet / désistement (Règle dispatch Uber/Yango) */}
+                  <button
+                    onClick={handleCancelMission}
+                    className="col-span-2 sm:col-span-3 py-2 px-3 bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 hover:text-white font-bold text-xs rounded-xl border border-rose-500/30 transition cursor-pointer flex items-center justify-center gap-1.5"
+                  >
+                    <span>⚠️ Rejeter / Se désister de cette mission (re-diffuser aux autres dépanneurs)</span>
                   </button>
                 </div>
               </section>

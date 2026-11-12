@@ -147,6 +147,18 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   const [currentRequestId, setCurrentRequestId] = useState<string | null>(null);
   const [currentInterventionId, setCurrentInterventionId] = useState<string | null>(null);
   
+  // Mécanicien assigné en direct par le système de dispatch (premier à accepter)
+  const [assignedMechanic, setAssignedMechanic] = useState({
+    name: "Mamadou Koné",
+    businessName: "Atelier Mobile Cotonou",
+    rating: 4.9,
+    phone: "+22997123456",
+    avatar: "MK",
+    lat: 6.375,
+    lng: 2.440,
+  });
+  const [dispatchNotice, setDispatchNotice] = useState<string | null>(null);
+
   // Historique des demandes
   const [pastInterventions, setPastInterventions] = useState<any[]>([]);
 
@@ -300,7 +312,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
     }
   }, [stage]);
 
-  // Launch Breakdown Request (Enregistrement en base SQLite)
+  // Launch Breakdown Request (Enregistrement en base SQLite & Diffusion aux mécaniciens)
   const handleLaunchRequest = async () => {
     if (!termsAccepted) {
       alert("Veuillez accepter les conditions tarifaires (frais de diagnostic sur place) avant de confirmer.");
@@ -308,6 +320,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
     }
 
     setStage("SEARCHING");
+    setDispatchNotice("Diffusion de votre appel à tous les dépanneurs disponibles dans votre secteur...");
 
     try {
       const res = await createBreakdownRequest({
@@ -319,17 +332,82 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
         vehicleName: vehicle,
       });
 
-      if (res?.success) {
+      if (res?.success && res?.data?.id) {
         setCurrentRequestId(res.data.id);
       }
     } catch (e) {
       console.warn("DB request error:", e);
     }
+  };
 
-    setTimeout(() => {
-      setStage("EN_ROUTE");
-      setEtaMinutes(5);
-    }, 2500);
+  // Synchronisation en direct avec la base SQLite : écoute de l'acceptation / rejet par un dépanneur
+  useEffect(() => {
+    if (stage !== "SEARCHING" && stage !== "EN_ROUTE") return;
+    if (!currentRequestId) return;
+
+    const interval = setInterval(async () => {
+      try {
+        const res = await fetchBreakdownRequests();
+        if (res?.data) {
+          const req = res.data.find((r: any) => r.id === currentRequestId);
+          if (req) {
+            // Un mécanicien vient d'accepter la demande (verrouillée pour lui) !
+            if (req.status === "ACCEPTED" && req.intervention) {
+              const mech = req.intervention.mechanic;
+              const mechUser = mech?.user;
+              const fullName = mechUser ? `${mechUser.firstName} ${mechUser.lastName}` : (mech?.businessName || "Mamadou Koné");
+              
+              setAssignedMechanic({
+                name: fullName,
+                businessName: mech?.businessName || "Atelier Mobile Agréé",
+                rating: mech?.ratingAverage || 4.9,
+                phone: mechUser?.phone || "+22997123456",
+                avatar: fullName.slice(0, 2).toUpperCase(),
+                lat: req.intervention.mechanicLat || exactCoords.lat + 0.007,
+                lng: req.intervention.mechanicLng || exactCoords.lng + 0.005,
+              });
+
+              setCurrentInterventionId(req.intervention.id);
+              if (stage === "SEARCHING") {
+                setStage("EN_ROUTE");
+                setEtaMinutes(req.intervention.estimatedMinutes || 5);
+                setDispatchNotice(`Demande acceptée par ${fullName} !`);
+              }
+            } else if (req.status === "SEARCHING" && stage === "EN_ROUTE") {
+              // Le mécanicien s'est désisté / a rejeté la mission !
+              setStage("SEARCHING");
+              setCurrentInterventionId(null);
+              setDispatchNotice("⚠️ Le dépanneur précédent s'est désisté. Re-diffusion automatique aux autres dépanneurs disponibles...");
+            }
+          }
+        }
+      } catch (err) {
+        console.warn("Dispatch poll error:", err);
+      }
+    }, 2000);
+
+    return () => clearInterval(interval);
+  }, [stage, currentRequestId, exactCoords]);
+
+  // Raccourci de test : simuler l'acceptation immédiate par Mamadou Koné
+  const handleSimulateAcceptance = async () => {
+    if (currentRequestId) {
+      try {
+        const res = await fetch(`${window.location.origin}/api/interventions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requestId: currentRequestId }),
+        });
+        const data = await res.json();
+        if (data?.data?.id) {
+          setCurrentInterventionId(data.data.id);
+        }
+      } catch (e) {
+        console.warn("Simulation accept error:", e);
+      }
+    }
+    setStage("EN_ROUTE");
+    setEtaMinutes(5);
   };
 
   // Accepter le devis de réparation
@@ -408,12 +486,12 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
             },
           ]}
           selectedMechanic={{
-            id: "mech-live",
-            name: "Mamadou Koné",
-            businessName: "Atelier Mobile Cotonou",
-            rating: 4.9,
-            lat: exactCoords.lat + (stage === "EN_ROUTE" ? 0.007 : 0.0004),
-            lng: exactCoords.lng + (stage === "EN_ROUTE" ? 0.005 : 0.0004),
+            id: "mech-assigned",
+            name: assignedMechanic.name,
+            businessName: assignedMechanic.businessName,
+            rating: assignedMechanic.rating,
+            lat: assignedMechanic.lat,
+            lng: assignedMechanic.lng,
             distance: `${distanceKm} km`,
             eta: `${etaMinutes} min`,
           }}
@@ -779,9 +857,9 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                 </div>
               )}
 
-              {/* ÉTAPE B : RECHERCHE D'UN MÉCANICIEN */}
+              {/* ÉTAPE B : RECHERCHE D'UN MÉCANICIEN & DISPATCH EN DIRECT */}
               {stage === "SEARCHING" && (
-                <div className="py-8 text-center space-y-4">
+                <div className="py-6 text-center space-y-4">
                   <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
                     <div className="absolute inset-0 rounded-full bg-blue-100 animate-ping opacity-60" />
                     <div className="relative w-16 h-16 rounded-full bg-[#247BCE] text-white flex items-center justify-center shadow-lg">
@@ -794,20 +872,47 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                       Recherche du mécanicien le plus proche...
                     </h3>
                     <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
-                      Localisation : {pickupAddress}
+                      Diffusion en direct à tous les dépanneurs disponibles dans votre secteur.
                     </p>
                   </div>
 
-                  <div className="p-3.5 bg-blue-50/80 rounded-2xl text-xs font-bold text-[#101B2A] border border-blue-200 max-w-xs mx-auto">
-                    Frais initiaux convenus : <strong>{initialTotalFee.toLocaleString()} FCFA</strong>
+                  {dispatchNotice && (
+                    <div className="p-3 bg-blue-50/90 rounded-2xl text-xs font-bold text-[#247BCE] border border-blue-200/80 max-w-sm mx-auto">
+                      {dispatchNotice}
+                    </div>
+                  )}
+
+                  <div className="p-3.5 bg-slate-50 rounded-2xl text-xs space-y-1.5 border border-slate-200 max-w-xs mx-auto text-left">
+                    <div className="flex justify-between text-slate-600">
+                      <span>Véhicule :</span>
+                      <strong className="text-slate-900">{vehicle}</strong>
+                    </div>
+                    <div className="flex justify-between text-slate-600">
+                      <span>Diagnostic à régler :</span>
+                      <strong className="text-slate-900">{initialTotalFee.toLocaleString()} FCFA</strong>
+                    </div>
+                    <div className="flex justify-between text-emerald-700 font-bold">
+                      <span>Frais de déplacement :</span>
+                      <span className="uppercase">OFFERT (0 F)</span>
+                    </div>
                   </div>
 
-                  <button
-                    onClick={() => setStage("SELECTING")}
-                    className="text-xs font-bold text-slate-500 hover:text-rose-600 underline cursor-pointer"
-                  >
-                    Annuler la demande
-                  </button>
+                  {/* Bouton de test rapide pour simuler la prise en charge sans basculer d'écran */}
+                  <div className="pt-2 max-w-xs mx-auto space-y-2">
+                    <button
+                      onClick={handleSimulateAcceptance}
+                      className="w-full py-2.5 px-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-black text-[11px] rounded-xl border border-emerald-300 transition cursor-pointer flex items-center justify-center gap-1.5"
+                    >
+                      <span>⚡ Simuler acceptation par un dépanneur</span>
+                    </button>
+
+                    <button
+                      onClick={() => setStage("SELECTING")}
+                      className="text-xs font-bold text-slate-400 hover:text-rose-600 underline cursor-pointer block mx-auto"
+                    >
+                      Annuler la demande
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -831,23 +936,23 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                   <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between">
                     <div className="flex items-center gap-3">
                       <div className="w-12 h-12 rounded-2xl bg-[#101B2A] text-white flex items-center justify-center font-black text-sm shadow-md">
-                        MK
+                        {assignedMechanic.avatar}
                       </div>
                       <div>
                         <div className="flex items-center gap-1.5">
-                          <h4 className="text-sm font-black text-slate-900">Mamadou Koné</h4>
+                          <h4 className="text-sm font-black text-slate-900">{assignedMechanic.name}</h4>
                           <ShieldCheck className="w-4 h-4 text-emerald-600" />
                         </div>
-                        <p className="text-[11px] text-slate-500 font-medium">Atelier Mobile Agréé Cotonou</p>
+                        <p className="text-[11px] text-slate-500 font-medium">{assignedMechanic.businessName}</p>
                         <div className="flex items-center gap-1 text-[11px] font-bold text-amber-500 mt-0.5">
-                          ★ 4.9 <span className="text-slate-400 font-normal">(312 dépannages)</span>
+                          ★ {assignedMechanic.rating} <span className="text-slate-400 font-normal">(Dépanneur Agréé)</span>
                         </div>
                       </div>
                     </div>
 
                     <div className="flex items-center gap-2">
                       <a
-                        href="tel:+22997123456"
+                        href={`tel:${assignedMechanic.phone}`}
                         className="w-10 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-md transition"
                       >
                         <Phone className="w-4 h-4" />

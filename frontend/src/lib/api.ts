@@ -91,6 +91,20 @@ export async function acceptBreakdownRequest(requestId: string, mechanicId?: str
   }
 }
 
+export async function cancelInterventionByMechanic(interventionId?: string, requestId?: string) {
+  try {
+    const base = getApiBase();
+    const query = interventionId ? `interventionId=${interventionId}` : `requestId=${requestId}`;
+    const res = await fetch(`${base}/api/interventions?${query}`, {
+      method: "DELETE",
+    });
+    return await res.json();
+  } catch (error) {
+    console.warn("cancelInterventionByMechanic error:", error);
+    return null;
+  }
+}
+
 export async function updateInterventionStep(data: {
   interventionId: string;
   step: number;

@@ -46,10 +46,19 @@ export async function POST(request: Request) {
     // Check request
     const bdRequest = await prisma.breakdownRequest.findUnique({
       where: { id: requestId },
+      include: { intervention: true },
     });
 
     if (!bdRequest) {
       return NextResponse.json({ error: "Demande introuvable." }, { status: 404 });
+    }
+
+    // RÈGLE DISPATCH UBER/YANGO : Si la demande est déjà acceptée par un autre mécanicien, personne d'autre ne peut la prendre !
+    if (bdRequest.status === "ACCEPTED" || bdRequest.intervention) {
+      return NextResponse.json({ 
+        error: "Cette intervention a déjà été acceptée par un autre dépanneur disponible.",
+        alreadyTaken: true 
+      }, { status: 409 });
     }
 
     // Update request status to ACCEPTED
@@ -211,6 +220,55 @@ export async function PATCH(request: Request) {
     });
 
     return NextResponse.json({ success: true, data: updated });
+  } catch (error) {
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Erreur serveur" },
+      { status: 500 }
+    );
+  }
+}
+
+// Rejeter ou annuler une mission par le mécanicien -> Libère la demande et la remet en diffusion ("SEARCHING") pour les autres !
+export async function DELETE(request: Request) {
+  try {
+    const { searchParams } = new URL(request.url);
+    const interventionId = searchParams.get("interventionId");
+    const requestId = searchParams.get("requestId");
+
+    let targetIntervention = null;
+    if (interventionId) {
+      targetIntervention = await prisma.intervention.findUnique({
+        where: { id: interventionId },
+        include: { request: true },
+      });
+    } else if (requestId) {
+      targetIntervention = await prisma.intervention.findUnique({
+        where: { requestId },
+        include: { request: true },
+      });
+    }
+
+    if (!targetIntervention) {
+      return NextResponse.json({ error: "Intervention introuvable." }, { status: 404 });
+    }
+
+    const reqId = targetIntervention.requestId;
+
+    // Supprimer l'intervention
+    await prisma.intervention.delete({
+      where: { id: targetIntervention.id },
+    });
+
+    // Remettre la demande en SEARCHING pour que tous les autres dépanneurs puissent la reprendre !
+    await prisma.breakdownRequest.update({
+      where: { id: reqId },
+      data: { status: "SEARCHING" },
+    });
+
+    return NextResponse.json({
+      success: true,
+      message: "Mission rejetée. La demande est de nouveau diffusée à tous les dépanneurs disponibles.",
+    });
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Erreur serveur" },
