@@ -49,6 +49,11 @@ export default function RoviaRealMap({
   const routeLineRef = useRef<L.Polyline | null>(null);
 
   const [mapStyle, setMapStyle] = useState<"standard" | "voyager" | "dark">("standard");
+  const onMapClickLocationRef = useRef(onMapClickLocation);
+
+  useEffect(() => {
+    onMapClickLocationRef.current = onMapClickLocation;
+  }, [onMapClickLocation]);
 
   // 1. Initialize Map
   useEffect(() => {
@@ -75,17 +80,17 @@ export default function RoviaRealMap({
         ? "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
         : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 
-    const tileLayer = L.tileLayer(tileUrl, {
+    L.tileLayer(tileUrl, {
       maxZoom: 19,
       subdomains: "abc",
     }).addTo(map);
 
-    // Map click handler to pick location
-    if (onMapClickLocation && interactive) {
-      map.on("click", (e: L.LeafletMouseEvent) => {
-        onMapClickLocation({ lat: e.latlng.lat, lng: e.latlng.lng });
-      });
-    }
+    // Map click handler to pick location without losing reference
+    map.on("click", (e: L.LeafletMouseEvent) => {
+      if (interactive && onMapClickLocationRef.current) {
+        onMapClickLocationRef.current({ lat: e.latlng.lat, lng: e.latlng.lng });
+      }
+    });
 
     return () => {
       map.remove();
@@ -117,39 +122,57 @@ export default function RoviaRealMap({
     }).addTo(map);
   }, [mapStyle]);
 
-  // 3. Update Client Marker & Accuracy Circle
+  // 3. Update Client Marker & Accuracy Circle (Stabilisé sans re-render intempestif)
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map || !clientCoords) return;
 
     const { lat, lng, accuracy = 15 } = clientCoords;
 
-    // Remove previous client marker and circle
+    // Si le marker existe déjà, on déplace simplement sa position sans reconstruire le DOM
     if (clientMarkerRef.current) {
-      map.removeLayer(clientMarkerRef.current);
-    }
-    if (accuracyCircleRef.current) {
-      map.removeLayer(accuracyCircleRef.current);
+      clientMarkerRef.current.setLatLng([lat, lng]);
+      if (accuracyCircleRef.current) {
+        accuracyCircleRef.current.setLatLng([lat, lng]);
+        accuracyCircleRef.current.setRadius(Math.max(accuracy, 25));
+      }
+      return;
     }
 
-    // Client custom animated divIcon
+    // Client custom animated divIcon avec repère déplaçable
     const clientIcon = L.divIcon({
       className: "rovia-client-pin",
       html: `
-        <div style="position: relative; display: flex; flex-direction: column; align-items: center; cursor: pointer;">
-          <div style="position: absolute; top: 0; left: 50%; transform: translate(-50%, -50%); width: 36px; height: 36px; background: rgba(36, 123, 206, 0.25); border-radius: 50%; animation: ping 2s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
-          <div style="width: 20px; height: 20px; background: #247BCE; border: 3px solid #FFFFFF; border-radius: 50%; box-shadow: 0 4px 14px rgba(36,123,206,0.6); z-index: 2;"></div>
-          <div style="margin-top: 4px; background: #101B2A; color: #FFFFFF; font-size: 10px; font-weight: 800; padding: 2px 8px; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); white-space: nowrap; border: 1px solid rgba(255,255,255,0.2); z-index: 3;">
-            <span style="display: inline-block; width: 6px; height: 6px; background: #10B981; border-radius: 50%; margin-right: 4px;"></span>
-            Votre véhicule
+        <div style="position: relative; display: flex; flex-direction: column; align-items: center; cursor: grab;">
+          <div style="position: absolute; top: 0; left: 50%; transform: translate(-50%, -50%); width: 38px; height: 38px; background: rgba(36, 123, 206, 0.25); border-radius: 50%; animation: ping 2.5s cubic-bezier(0, 0, 0.2, 1) infinite;"></div>
+          <div style="width: 22px; height: 22px; background: #247BCE; border: 3px solid #FFFFFF; border-radius: 50%; box-shadow: 0 4px 14px rgba(36,123,206,0.6); z-index: 2;"></div>
+          <div style="margin-top: 4px; background: #101B2A; color: #FFFFFF; font-size: 10px; font-weight: 800; padding: 3px 8px; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.25); white-space: nowrap; border: 1px solid rgba(255,255,255,0.2); z-index: 3; display: flex; align-items: center; gap: 4px;">
+            <span style="display: inline-block; width: 6px; height: 6px; background: #10B981; border-radius: 50%;"></span>
+            <span>Votre véhicule</span>
           </div>
         </div>
       `,
-      iconSize: [120, 48],
-      iconAnchor: [60, 10],
+      iconSize: [120, 50],
+      iconAnchor: [60, 11],
     });
 
-    const marker = L.marker([lat, lng], { icon: clientIcon, zIndexOffset: 1000 }).addTo(map);
+    const marker = L.marker([lat, lng], { 
+      icon: clientIcon, 
+      zIndexOffset: 1000,
+      draggable: interactive 
+    }).addTo(map);
+    
+    // Support du déplacement du repère à la souris ou au doigt
+    if (interactive && onMapClickLocation) {
+      marker.on("dragend", (e: any) => {
+        const newPos = e.target.getLatLng();
+        if (accuracyCircleRef.current) {
+          accuracyCircleRef.current.setLatLng(newPos);
+        }
+        onMapClickLocation({ lat: newPos.lat, lng: newPos.lng });
+      });
+    }
+
     clientMarkerRef.current = marker;
 
     // Accuracy circle
@@ -162,9 +185,9 @@ export default function RoviaRealMap({
     }).addTo(map);
     accuracyCircleRef.current = circle;
 
-    // Smooth pan to client
-    map.flyTo([lat, lng], map.getZoom(), { animate: true, duration: 1.2 });
-  }, [clientCoords]);
+    // Initial center without violent animation
+    map.setView([lat, lng], 15);
+  }, [clientCoords, interactive, onMapClickLocation]);
 
   // 4. Update Mechanic Markers
   useEffect(() => {

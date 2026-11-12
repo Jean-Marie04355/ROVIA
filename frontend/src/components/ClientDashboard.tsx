@@ -1,9 +1,15 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
-import RoviaClientHome from "@/components/RoviaClientHome";
-import { createBreakdownRequest, submitReview, fetchClientProfile, reverseGeocode, updateInterventionStep } from "@/lib/api";
+import { 
+  createBreakdownRequest, 
+  submitReview, 
+  fetchClientProfile, 
+  reverseGeocode, 
+  updateInterventionStep,
+  fetchBreakdownRequests
+} from "@/lib/api";
 import { 
   Navigation, 
   MapPin, 
@@ -24,19 +30,22 @@ import {
   Wrench, 
   Zap, 
   Shield, 
-  ArrowLeft,
-  Share2,
-  FileText,
-  DollarSign,
-  Printer,
-  XCircle,
-  HelpCircle,
-  Info,
-  Bike,
-  Truck,
-  Construction,
-  Cpu,
-  Check
+  ArrowLeft, 
+  Share2, 
+  FileText, 
+  DollarSign, 
+  Printer, 
+  XCircle, 
+  HelpCircle, 
+  Info, 
+  Bike, 
+  Truck, 
+  Construction, 
+  Cpu, 
+  Check,
+  History,
+  PlusCircle,
+  ExternalLink
 } from "lucide-react";
 
 const RoviaRealMap = dynamic(() => import("@/components/RoviaRealMap"), {
@@ -70,11 +79,41 @@ export const VEHICLE_CATEGORIES_CONFIG: Record<string, {
   autre: { name: "Autre équipement", shortName: "Autre", icon: "🔧", diagFee: 2000, desc: "Quad, bateau, matériel spécifique" },
 };
 
+// Repères géographiques officiels de Cotonou pour stabilisation immédiate
+export const COTONOU_LANDMARKS = [
+  { name: "Dantokpa", fullName: "Grand Marché Dantokpa, Cotonou, Bénin", lat: 6.3685, lng: 2.4332 },
+  { name: "Haie Vive", fullName: "Haie Vive / Les Cocotiers, Cotonou, Bénin", lat: 6.3578, lng: 2.4034 },
+  { name: "Sainte Rita", fullName: "Sainte Rita / Étoile Rouge, Cotonou, Bénin", lat: 6.3712, lng: 2.3985 },
+  { name: "Ganhi", fullName: "Ganhi, Zone Commerciale & Port, Cotonou, Bénin", lat: 6.3582, lng: 2.4312 },
+  { name: "Fidjrossè", fullName: "Fidjrossè / Plage, Cotonou, Bénin", lat: 6.3541, lng: 2.3689 },
+  { name: "Akpakpa", fullName: "Akpakpa PK3 / Avotrou, Cotonou, Bénin", lat: 6.3745, lng: 2.4589 },
+  { name: "Cadjehoun", fullName: "Cadjehoun / Camp Guézo, Cotonou, Bénin", lat: 6.3621, lng: 2.4112 },
+];
+
+// Calcul de distance routière urbaine haversine calibrée
+export function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+  const roadDistance = R * c * 1.35; // Facteur itinéraire urbain
+  return Math.max(0.8, Number(roadDistance.toFixed(1)));
+}
+
 // Tarif kilométrique officiel configurable (100 FCFA / km)
 const DEFAULT_TRAVEL_RATE_PER_KM = 100;
 
 export default function ClientDashboard({ clientName, onLogout }: ClientDashboardProps) {
-  const [viewMode, setViewMode] = useState<"home" | "order">("home");
+  // Navigation interne du panneau latéral
+  const [activeTab, setActiveTab] = useState<"request" | "history" | "garage">("request");
+
+  // Cycle d'intervention
   const [stage, setStage] = useState<
     "SELECTING" | "SEARCHING" | "EN_ROUTE" | "DIAGNOSING" | "QUOTATION" | "REFUSED_DIAG_ONLY" | "COMPLETED"
   >("SELECTING");
@@ -86,9 +125,12 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   const [pickupAddress, setPickupAddress] = useState("Dantokpa, Cotonou, Bénin");
   const [exactCoords, setExactCoords] = useState<{ lat: number; lng: number }>({ lat: 6.3685, lng: 2.4332 });
   
+  // Localisation & GPS State
+  const [isLocating, setIsLocating] = useState<boolean>(false);
+  
   // Pricing & Terms
   const [travelRateKm] = useState<number>(DEFAULT_TRAVEL_RATE_PER_KM);
-  const [distanceKm, setDistanceKm] = useState<number>(8.0); // 8 km exemple standard
+  const [distanceKm, setDistanceKm] = useState<number>(8.0);
   const [termsAccepted, setTermsAccepted] = useState<boolean>(true);
   
   // Payment Method
@@ -105,6 +147,9 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   const [currentRequestId, setCurrentRequestId] = useState<string | null>(null);
   const [currentInterventionId, setCurrentInterventionId] = useState<string | null>(null);
   
+  // Historique des demandes
+  const [pastInterventions, setPastInterventions] = useState<any[]>([]);
+
   // Quotation state proposed by mechanic
   const [mechanicQuotation, setMechanicQuotation] = useState({
     faultIdentified: "Circuit d'allumage défaillant & Alternateur hors service",
@@ -124,7 +169,7 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
     { brand: "Yamaha", model: "NMAX 155", plateNumber: "CI-1123-M", type: "Moto", year: 2023 },
   ]);
 
-  // Load profile
+  // Load profile & past interventions from SQLite
   useEffect(() => {
     fetchClientProfile()
       .then((data) => {
@@ -136,10 +181,18 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
           setPickupAddress(data.address);
         }
       })
-      .catch((e) => console.warn("Failed to load client vehicles:", e));
+      .catch((e) => console.warn("Failed to load client profile:", e));
+
+    fetchBreakdownRequests()
+      .then((res) => {
+        if (res?.data) {
+          setPastInterventions(res.data);
+        }
+      })
+      .catch((e) => console.warn("Failed to load breakdown requests:", e));
   }, []);
 
-  // Update vehicle display if category changes to Moto and a moto exists
+  // Synchronisation intelligente de l'engin sélectionné
   const handleSelectCategory = (catKey: string) => {
     setSelectedCategory(catKey);
     if (catKey === "moto") {
@@ -180,6 +233,53 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   // Montant final payé selon le scénario (devis accepté vs devis refusé)
   const [isQuotationAccepted, setIsQuotationAccepted] = useState<boolean>(true);
   const totalAmountToPay = isQuotationAccepted ? fullInterventionTotal : initialTotalFee;
+
+  // Mise à jour de localisation fluide & calcul distance
+  const handleUpdateLocation = async (lat: number, lng: number, accuracy: number = 15, addressHint?: string) => {
+    setExactCoords({ lat, lng });
+    
+    // Calcul de la distance réelle jusqu'à Mamadou Koné (Atelier Cotonou à 6.375, 2.440)
+    const d = calculateDistanceKm(lat, lng, 6.375, 2.440);
+    setDistanceKm(d);
+
+    if (addressHint) {
+      setPickupAddress(addressHint);
+      return;
+    }
+
+    try {
+      const geo = await reverseGeocode(lat, lng);
+      if (geo && geo.formattedAddress) {
+        setPickupAddress(geo.formattedAddress);
+        return;
+      }
+    } catch (e) {
+      console.warn("Reverse geocode error:", e);
+    }
+    setPickupAddress(`Cotonou, Bénin (${lat.toFixed(4)}°N, ${lng.toFixed(4)}°E)`);
+  };
+
+  // Geolocation trigger stabilisé
+  const handleGetLocation = () => {
+    if (typeof window !== "undefined" && navigator.geolocation) {
+      setIsLocating(true);
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          setIsLocating(false);
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const accuracy = Math.round(pos.coords.accuracy || 15);
+          handleUpdateLocation(lat, lng, accuracy);
+        },
+        (err) => {
+          setIsLocating(false);
+          console.warn("GPS error fallback:", err);
+          handleUpdateLocation(6.3685, 2.4332, 25, "Dantokpa, Cotonou, Bénin");
+        },
+        { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 }
+      );
+    }
+  };
 
   // Moving mechanic simulation when EN_ROUTE
   useEffect(() => {
@@ -270,65 +370,17 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
     }
   };
 
-  // Geolocation trigger
-  const handleGetLocation = () => {
-    if (typeof window !== "undefined" && navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          setExactCoords({ lat, lng });
-          try {
-            const geo = await reverseGeocode(lat, lng);
-            if (geo && geo.formattedAddress) {
-              setPickupAddress(geo.formattedAddress);
-              return;
-            }
-          } catch {}
-          setPickupAddress(`Cotonou, Bénin (${lat.toFixed(4)}° N, ${lng.toFixed(4)}° E)`);
-        },
-        () => {
-          setPickupAddress("Dantokpa, Cotonou, Bénin");
-          setExactCoords({ lat: 6.3685, lng: 2.4332 });
-        },
-        { enableHighAccuracy: true, timeout: 8000 }
-      );
-    }
-  };
-
-  // Vue Accueil standard
-  if (viewMode === "home") {
-    return (
-      <RoviaClientHome
-        clientName={clientName}
-        onStartRequest={(vehicleCat, chosenVehicle, currentGPS) => {
-          if (chosenVehicle) {
-            setVehicle(`${chosenVehicle.brand} ${chosenVehicle.model} (${chosenVehicle.plateNumber || ""})`);
-          }
-          if (vehicleCat && VEHICLE_CATEGORIES_CONFIG[vehicleCat]) {
-            handleSelectCategory(vehicleCat);
-          }
-          if (currentGPS) {
-            setPickupAddress(currentGPS.address);
-            setExactCoords({ lat: currentGPS.lat, lng: currentGPS.lng });
-          }
-          setViewMode("order");
-        }}
-        onLogout={onLogout}
-      />
-    );
-  }
-
   return (
     <div className="relative w-full h-screen overflow-hidden bg-slate-900 font-sans select-none flex">
       
       {/* ===================================================================== */}
-      {/* 1. CARTE PLEIN ÉCRAN OPENSTREETMAP EN ARRIÈRE-PLAN                    */}
+      {/* 1. CARTE PLEIN ÉCRAN OPENSTREETMAP INTERACTIVE EN FOND                */}
       {/* ===================================================================== */}
       <div className="absolute inset-0 z-0">
         <RoviaRealMap
           clientCoords={exactCoords}
           clientAddress={pickupAddress}
+          onMapClickLocation={(coords) => handleUpdateLocation(coords.lat, coords.lng)}
           mechanics={[
             {
               id: "mech-live",
@@ -370,723 +422,861 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
         />
       </div>
 
-      {/* Floating Status Pill over Map (Top Center) */}
-      <div className="hidden lg:flex absolute top-4 left-[510px] z-20 items-center gap-2 bg-white/95 backdrop-blur-md px-4 py-2 rounded-full shadow-lg border border-slate-200/80 text-xs font-bold text-slate-800">
+      {/* Floating Status Pill over Map (Top Center on Desktop) */}
+      <div className="hidden lg:flex absolute top-4 left-[510px] z-20 items-center gap-2.5 bg-white/95 backdrop-blur-md px-4 py-2 rounded-full shadow-lg border border-slate-200/80 text-xs font-bold text-slate-800">
         <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-        <span>Cotonou Live Radar</span>
+        <span className="text-[#101B2A] font-black">ROVIA Radar Cotonou</span>
         <span className="text-slate-300">•</span>
         <span className="text-[#247BCE]">3 mécaniciens agréés disponibles</span>
         <span className="text-slate-300">•</span>
-        <span className="text-slate-500 font-medium">Tarif officiel : 100 FCFA/km</span>
+        <span className="text-slate-500 font-medium">Tarif : 100 FCFA/km</span>
       </div>
 
       {/* ===================================================================== */}
-      {/* 2. PANNEAU LATÉRAL MODERNE (DESKTOP: SIDEBAR / MOBILE: BOTTOM SHEET)  */}
+      {/* 2. LE PANNEAU UNIQUE DE CONTRÔLE (EXPÉRIENCE UBER / BOLT / YANGO)     */}
       {/* ===================================================================== */}
       <aside className="absolute md:top-3 md:bottom-3 md:left-4 bottom-0 inset-x-0 md:inset-x-auto z-30 w-full md:w-[460px] lg:w-[480px] max-h-[88vh] md:max-h-[calc(100vh-1.5rem)] bg-white/98 backdrop-blur-2xl rounded-t-[32px] md:rounded-3xl shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden pointer-events-auto transition-all duration-300">
         
         {/* Mobile handle indicator */}
         <div className="md:hidden w-12 h-1.5 bg-slate-300 rounded-full mx-auto my-2" />
 
-        {/* Header du panneau */}
-        <div className="px-5 pt-3.5 pb-3 border-b border-slate-100 flex items-center justify-between bg-white/60">
-          <button
-            onClick={() => setViewMode("home")}
-            className="flex items-center gap-2 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 active:scale-95 text-[#101B2A] rounded-xl text-xs font-black transition cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Accueil ROVIA</span>
-          </button>
-
-          <div className="text-right">
-            <div className="flex items-center gap-1.5 justify-end">
-              <span className="text-xs font-black text-slate-900">{clientName}</span>
-              <span className="w-2 h-2 rounded-full bg-emerald-500" />
-            </div>
-            <span className="text-[10px] font-bold text-[#247BCE] uppercase tracking-wider block">
-              Tarification Transparente ✓
-            </span>
-          </div>
-        </div>
-
-        {/* Barre de localisation élégante */}
-        <div className="px-5 py-2.5 bg-slate-50/80 border-b border-slate-100 flex items-center gap-2.5">
-          <div className="w-3 h-3 rounded-full bg-[#247BCE] flex-shrink-0 ring-4 ring-blue-100" />
-          <div className="flex-1 min-w-0">
-            <span className="text-[9px] uppercase font-black text-slate-400 tracking-wider block">Lieu de la panne</span>
-            <input
-              type="text"
-              value={pickupAddress}
-              onChange={(e) => setPickupAddress(e.target.value)}
-              className="text-xs font-bold text-slate-900 bg-transparent w-full focus:outline-none truncate"
-              placeholder="Position exacte du véhicule en panne..."
-            />
-          </div>
-          <button
-            onClick={handleGetLocation}
-            title="Localiser par GPS haute précision"
-            className="p-2 hover:bg-white rounded-xl text-[#247BCE] shadow-sm border border-slate-200/60 transition cursor-pointer active:scale-95"
-          >
-            <LocateFixed className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Contenu Déroulant */}
-        <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
-          
-          {/* ================================================================= */}
-          {/* ÉTAPE A : SÉLECTION DE L'ENGIN & CONSTAT CLIENT                    */}
-          {/* ================================================================= */}
-          {stage === "SELECTING" && (
-            <div className="space-y-4">
-              
-              {/* Titre & Sous-titre */}
+        {/* En-tête Unifié avec Logo & Onglets de navigation */}
+        <div className="px-5 pt-3.5 pb-2.5 border-b border-slate-100 bg-white/80">
+          <div className="flex items-center justify-between mb-2.5">
+            <div className="flex items-center gap-2">
+              <div className="w-8 h-8 rounded-xl bg-[#101B2A] text-white flex items-center justify-center font-black text-xs shadow-md">
+                RO
+              </div>
               <div>
-                <h2 className="text-base font-black text-[#101B2A] tracking-tight">
-                  Demande d&apos;assistance mécanique
-                </h2>
-                <p className="text-xs text-slate-500 font-medium">
-                  Tarification réglementée : 100 FCFA/km + Diagnostic sur place
-                </p>
+                <h1 className="text-sm font-black text-[#101B2A] tracking-wider leading-none">ROVIA</h1>
+                <span className="text-[10px] text-slate-400 font-bold">Assistance Dépannage</span>
               </div>
+            </div>
 
-              {/* 1. Choix de la catégorie d'engin */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-black text-slate-700 uppercase tracking-wider">
-                    1. Catégorie de votre engin
-                  </span>
-                  <span className="text-[10px] text-slate-400 font-medium">Grille officielle</span>
-                </div>
-
-                <div className="grid grid-cols-4 gap-2">
-                  {Object.entries(VEHICLE_CATEGORIES_CONFIG).map(([key, cat]) => {
-                    const isSelected = selectedCategory === key;
-                    return (
-                      <button
-                        key={key}
-                        onClick={() => handleSelectCategory(key)}
-                        className={`relative p-2 rounded-2xl border-2 transition text-center cursor-pointer flex flex-col items-center justify-between group ${
-                          isSelected
-                            ? "border-[#247BCE] bg-blue-50/90 shadow-md ring-2 ring-blue-100"
-                            : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
-                        }`}
-                      >
-                        {isSelected && (
-                          <div className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-[#247BCE] text-white flex items-center justify-center">
-                            <Check className="w-2.5 h-2.5" />
-                          </div>
-                        )}
-                        <span className="text-2xl my-0.5 transform group-hover:scale-110 transition">{cat.icon}</span>
-                        <span className="text-[11px] font-bold text-slate-900 leading-tight line-clamp-1">
-                          {cat.shortName}
-                        </span>
-                        <span className={`text-[10px] font-black mt-1 px-1.5 py-0.5 rounded-md ${
-                          isSelected ? "bg-[#247BCE] text-white" : "bg-slate-100 text-slate-700"
-                        }`}>
-                          {cat.onQuoteOnly ? "Devis" : `${cat.diagFee.toLocaleString()} F`}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="flex items-center gap-2">
+              <div className="text-right">
+                <span className="text-xs font-black text-slate-900 block leading-tight">{clientName}</span>
+                <span className="text-[9px] text-[#247BCE] font-bold">Tarification Transparente ✓</span>
               </div>
-
-              {/* Véhicule client associé */}
-              <div 
-                onClick={() => setShowVehicleModal(true)}
-                className="flex items-center justify-between p-3 bg-gradient-to-r from-slate-50 to-blue-50/40 hover:from-slate-100 hover:to-blue-100/50 rounded-2xl border border-slate-200 cursor-pointer transition shadow-sm group"
+              <button
+                onClick={onLogout}
+                title="Déconnexion"
+                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-500 hover:text-slate-800 flex items-center justify-center text-xs font-bold transition cursor-pointer"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-white text-[#247BCE] flex items-center justify-center shadow-sm border border-slate-200">
-                    <Car className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <span className="text-xs font-black text-slate-900 block truncate">{vehicle}</span>
-                    <span className="text-[10px] text-slate-500 font-medium">Engin rattaché au dossier</span>
-                  </div>
-                </div>
-                <span className="text-xs font-bold text-[#247BCE] group-hover:underline flex items-center gap-0.5">
-                  <span>Changer</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
+                ✕
+              </button>
+            </div>
+          </div>
 
-              {/* 2. Constat client (Sans exiger de diagnostic technique) */}
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-black text-slate-700 uppercase tracking-wider">
-                    2. Que constatez-vous ?
-                  </span>
-                  <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-bold border border-emerald-200">
-                    Pas d&apos;expertise requise
-                  </span>
-                </div>
+          {/* Onglets : Dépannage en direct | Historique | Garage */}
+          <div className="flex p-1 bg-slate-100/90 rounded-2xl gap-1">
+            <button
+              onClick={() => setActiveTab("request")}
+              className={`flex-1 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                activeTab === "request"
+                  ? "bg-white text-[#101B2A] shadow-sm"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5 text-[#F28A38]" />
+              <span>Dépannage</span>
+            </button>
 
-                <div className="relative">
+            <button
+              onClick={() => setActiveTab("history")}
+              className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                activeTab === "history"
+                  ? "bg-white text-[#101B2A] shadow-sm"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <History className="w-3.5 h-3.5 text-[#247BCE]" />
+              <span>Mes demandes ({pastInterventions.length})</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab("garage")}
+              className={`flex-1 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer flex items-center justify-center gap-1.5 ${
+                activeTab === "garage"
+                  ? "bg-white text-[#101B2A] shadow-sm"
+                  : "text-slate-500 hover:text-slate-800"
+              }`}
+            >
+              <Car className="w-3.5 h-3.5 text-slate-600" />
+              <span>Mon garage ({vehiclesList.length})</span>
+            </button>
+          </div>
+        </div>
+
+        {/* =================================================================== */}
+        {/* ONGLET 1 : DÉPANNAGE EN DIRECT (FLUX PRINCIPAL UNIQUE)               */}
+        {/* =================================================================== */}
+        {activeTab === "request" && (
+          <>
+            {/* Barre de localisation stabilisée & Repères */}
+            <div className="px-5 py-3 bg-slate-50/90 border-b border-slate-100 space-y-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-3 h-3 rounded-full bg-[#247BCE] flex-shrink-0 ring-4 ring-blue-100" />
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[9px] uppercase font-black text-slate-400 tracking-wider">Lieu de la panne</span>
+                    <span className="text-[9px] text-emerald-700 font-bold bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200">
+                      Position verrouillée ✓
+                    </span>
+                  </div>
                   <input
                     type="text"
-                    value={clientObservation}
-                    onChange={(e) => setClientObservation(e.target.value)}
-                    placeholder="Ex: Ne démarre plus, fumée blanche, bruit anormal..."
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#247BCE] focus:bg-white transition"
+                    value={pickupAddress}
+                    onChange={(e) => setPickupAddress(e.target.value)}
+                    className="text-xs font-bold text-slate-900 bg-transparent w-full focus:outline-none truncate"
+                    placeholder="Position exacte du véhicule en panne..."
                   />
                 </div>
-
-                {/* Chips de symptômes fréquents */}
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {[
-                    "🛑 Ne démarre plus",
-                    "🔋 Batterie à plat",
-                    "🔊 Bruit suspect",
-                    "💨 Fumée / Chauffe",
-                    "🛞 Crevaison",
-                    "⚠️ Freins inefficaces",
-                    "⚡ Panne électrique",
-                  ].map((symptom) => {
-                    const cleanName = symptom.replace(/^[^\s]+\s/, "");
-                    const isPicked = clientObservation.includes(cleanName);
-                    return (
-                      <button
-                        key={symptom}
-                        onClick={() => setClientObservation(cleanName)}
-                        className={`text-[10px] font-bold px-2.5 py-1 rounded-lg border transition cursor-pointer flex items-center gap-1 ${
-                          isPicked
-                            ? "bg-[#101B2A] text-white border-[#101B2A] shadow-sm"
-                            : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                        }`}
-                      >
-                        {symptom}
-                      </button>
-                    );
-                  })}
-                </div>
+                <button
+                  onClick={handleGetLocation}
+                  disabled={isLocating}
+                  title="Détecter ma position GPS"
+                  className={`p-2 rounded-xl text-[#247BCE] shadow-sm border border-slate-200/80 transition cursor-pointer active:scale-95 ${
+                    isLocating ? "bg-blue-100 animate-spin" : "bg-white hover:bg-slate-50"
+                  }`}
+                >
+                  <LocateFixed className="w-4 h-4" />
+                </button>
               </div>
 
-              {/* 3. Récapitulatif des Frais Initiaux (Cahier des charges) */}
-              <div className="p-4 bg-gradient-to-br from-blue-50/90 via-white to-slate-50 rounded-2xl border-2 border-blue-200 shadow-sm space-y-3">
-                <div className="flex items-center justify-between border-b border-blue-100 pb-2">
-                  <div className="flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-[#247BCE]" />
-                    <span className="text-xs font-black text-[#101B2A] uppercase tracking-wider">
-                      Récapitulatif des frais initiaux
-                    </span>
-                  </div>
-                  <span className="text-[10px] font-black text-blue-700 bg-white px-2 py-0.5 rounded-full border border-blue-200 shadow-2xs">
-                    Tarif garanti
-                  </span>
-                </div>
-
-                <div className="space-y-2 text-xs">
-                  {/* Frais de déplacement */}
-                  <div className="flex justify-between items-center text-slate-700">
-                    <div>
-                      <span className="font-bold text-slate-900 block">Frais de déplacement</span>
-                      <span className="text-[10px] text-slate-500">
-                        Distance routière : {distanceKm} km × 100 FCFA/km
-                      </span>
-                    </div>
-                    <span className="font-black text-slate-900 bg-white px-2 py-1 rounded-lg border border-slate-200">
-                      {travelFee.toLocaleString()} FCFA
-                    </span>
-                  </div>
-
-                  {/* Frais de diagnostic */}
-                  <div className="flex justify-between items-center text-slate-700">
-                    <div>
-                      <span className="font-bold text-slate-900 block">
-                        Frais de diagnostic ({currentCategoryConfig.shortName})
-                      </span>
-                      <span className="text-[10px] text-slate-500">
-                        {currentCategoryConfig.desc}
-                      </span>
-                    </div>
-                    <span className="font-black text-slate-900 bg-white px-2 py-1 rounded-lg border border-slate-200">
-                      {currentCategoryConfig.onQuoteOnly ? "Sur devis" : `${diagnosticFee.toLocaleString()} FCFA`}
-                    </span>
-                  </div>
-
-                  {/* TOTAL INITIAL */}
-                  <div className="pt-2 border-t-2 border-dashed border-blue-200 flex justify-between items-center text-sm font-black text-[#101B2A]">
-                    <div>
-                      <span>Total Initial Garanti :</span>
-                      <span className="block text-[10px] text-slate-500 font-normal">Déplacement + Diagnostic sur place</span>
-                    </div>
-                    <span className="text-lg text-[#F28A38] font-black">
-                      {initialTotalFee.toLocaleString()} FCFA
-                    </span>
-                  </div>
-                </div>
-
-                {/* Explication transparente */}
-                <div className="p-2.5 bg-blue-100/40 rounded-xl border border-blue-200/60 text-[11px] text-slate-700 leading-snug flex items-start gap-2">
-                  <Info className="w-4 h-4 text-[#247BCE] flex-shrink-0 mt-0.5" />
-                  <div>
-                    <strong>Ce montant ne comprend pas la réparation.</strong> Le mécanicien examinera votre engin sur place et établira un <strong>devis détaillé</strong> que vous pourrez accepter ou refuser.
-                  </div>
-                </div>
-
-                {/* Case à cocher d'accord obligatoire */}
-                <label className="flex items-start gap-2 pt-1 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={termsAccepted}
-                    onChange={(e) => setTermsAccepted(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded text-[#247BCE] focus:ring-0 cursor-pointer"
-                  />
-                  <span className="text-[11px] text-slate-700 font-bold leading-tight">
-                    J&apos;accepte les conditions tarifaires (Déplacement et diagnostic dus à l&apos;arrivée du mécanicien).
-                  </span>
-                </label>
-              </div>
-
-              {/* Mode de règlement */}
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-black text-slate-700 uppercase tracking-wider block">
-                  Moyen de paiement prévu :
+              {/* Repères Cotonou & Aide stabilisation */}
+              <div className="pt-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                <span className="text-[9px] font-black text-slate-400 uppercase tracking-wider flex-shrink-0">
+                  📍 Quartiers :
                 </span>
-                <div className="grid grid-cols-4 gap-1.5">
-                  {[
-                    { id: "mtn", label: "MTN MoMo", badge: "🟡 MoMo" },
-                    { id: "moov", label: "Moov Money", badge: "🔵 Moov" },
-                    { id: "wave", label: "Wave", badge: "🔷 Wave" },
-                    { id: "cash", label: "Espèces", badge: "💵 Cash" },
-                  ].map((pay) => (
-                    <button
-                      key={pay.id}
-                      onClick={() => setPaymentMethod(pay.id as any)}
-                      className={`text-center py-2 px-1 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                        paymentMethod === pay.id
-                          ? "bg-[#101B2A] text-white border-[#101B2A] shadow-sm"
-                          : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
-                      }`}
-                    >
-                      <span className="block text-[11px]">{pay.badge}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-            </div>
-          )}
-
-          {/* ================================================================= */}
-          {/* ÉTAPE B : RECHERCHE D'UN MÉCANICIEN VALIDÉ                         */}
-          {/* ================================================================= */}
-          {stage === "SEARCHING" && (
-            <div className="py-8 text-center space-y-4">
-              <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
-                <div className="absolute inset-0 rounded-full bg-blue-100 animate-ping opacity-60" />
-                <div className="relative w-16 h-16 rounded-full bg-[#247BCE] text-white flex items-center justify-center shadow-lg">
-                  <Navigation className="w-8 h-8 animate-spin" />
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-base font-black text-slate-900">
-                  Recherche du mécanicien le plus proche...
-                </h3>
-                <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
-                  Localisation : {pickupAddress}
-                </p>
-              </div>
-
-              <div className="p-3.5 bg-blue-50/80 rounded-2xl text-xs font-bold text-[#101B2A] border border-blue-200 max-w-xs mx-auto">
-                Frais initiaux convenus : <strong>{initialTotalFee.toLocaleString()} FCFA</strong>
-              </div>
-
-              <button
-                onClick={() => setStage("SELECTING")}
-                className="text-xs font-bold text-slate-500 hover:text-rose-600 underline cursor-pointer"
-              >
-                Annuler la demande
-              </button>
-            </div>
-          )}
-
-          {/* ================================================================= */}
-          {/* ÉTAPE C : MÉCANICIEN EN ROUTE (SUIVI GPS EN DIRECT)                 */}
-          {/* ================================================================= */}
-          {stage === "EN_ROUTE" && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
-                    Arrivée dans {etaMinutes} min ({distanceKm} km)
-                  </span>
-                  <h3 className="text-base font-black text-slate-900 mt-1.5">
-                    Votre dépanneur arrive
-                  </h3>
-                </div>
-                <div className="w-10 h-10 rounded-2xl bg-orange-100 text-[#F28A38] flex items-center justify-center font-bold text-lg shadow-sm animate-pulse">
-                  ⚡
-                </div>
-              </div>
-
-              {/* Fiche mécanicien */}
-              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-[#101B2A] text-white flex items-center justify-center font-black text-sm shadow-md">
-                    MK
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-1.5">
-                      <h4 className="text-sm font-black text-slate-900">Mamadou Koné</h4>
-                      <ShieldCheck className="w-4 h-4 text-emerald-600" />
-                    </div>
-                    <p className="text-[11px] text-slate-500 font-medium">Atelier Mobile Agréé Cotonou</p>
-                    <div className="flex items-center gap-1 text-[11px] font-bold text-amber-500 mt-0.5">
-                      ★ 4.9 <span className="text-slate-400 font-normal">(312 dépannages)</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <a
-                    href="tel:+22997123456"
-                    className="w-10 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-md transition"
-                  >
-                    <Phone className="w-4 h-4" />
-                  </a>
+                {COTONOU_LANDMARKS.map((lm) => (
                   <button
-                    onClick={() => alert("Messagerie instantanée ROVIA connectée avec le mécanicien.")}
-                    className="w-10 h-10 rounded-xl bg-[#247BCE] hover:bg-blue-700 text-white flex items-center justify-center shadow-md transition"
+                    key={lm.name}
+                    onClick={() => handleUpdateLocation(lm.lat, lm.lng, 15, lm.fullName)}
+                    className="px-2 py-0.5 bg-white hover:bg-blue-50 hover:text-[#247BCE] hover:border-blue-300 text-slate-700 text-[10px] font-bold rounded-lg border border-slate-200/80 whitespace-nowrap transition cursor-pointer shadow-2xs flex-shrink-0 active:scale-95"
                   >
-                    <MessageSquare className="w-4 h-4" />
+                    {lm.name}
                   </button>
-                </div>
-              </div>
-
-              {/* Progression étapes */}
-              <div className="p-3 bg-white rounded-2xl border border-slate-200 text-xs space-y-2">
-                <div className="flex justify-between font-bold text-slate-700">
-                  <span>Déplacement en cours :</span>
-                  <span className="text-[#247BCE] font-black">{distanceKm} km restants</span>
-                </div>
-                <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
-                  <div className="h-full bg-[#247BCE] rounded-full transition-all duration-1000" style={{ width: `${Math.max(15, 100 - distanceKm * 10)}%` }} />
-                </div>
-              </div>
-
-              {/* Simulation arrivée */}
-              <button
-                onClick={() => setStage("DIAGNOSING")}
-                className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition cursor-pointer"
-              >
-                (Simuler : Le mécanicien arrive sur les lieux et débute le diagnostic)
-              </button>
-            </div>
-          )}
-
-          {/* ================================================================= */}
-          {/* ÉTAPE D & E : DIAGNOSTIC TERMINÉ — DEVIS DÉTAILLÉ DU MÉCANICIEN   */}
-          {/* ================================================================= */}
-          {(stage === "DIAGNOSING" || stage === "QUOTATION") && (
-            <div className="space-y-4">
-              <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-                <div className="flex items-center gap-2">
-                  <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse" />
-                  <h3 className="text-base font-black text-[#101B2A]">
-                    Devis de réparation proposé
-                  </h3>
-                </div>
-                <span className="text-[10px] font-black text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
-                  Accord client obligatoire
-                </span>
-              </div>
-
-              {/* Panne identifiée */}
-              <div className="p-3.5 bg-amber-50/90 rounded-2xl border border-amber-200 text-xs">
-                <span className="font-bold text-amber-900 block mb-0.5">🔍 Panne identifiée après diagnostic :</span>
-                <p className="text-amber-800 font-semibold">« {mechanicQuotation.faultIdentified} »</p>
-              </div>
-
-              {/* Détail chiffré du devis */}
-              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5 text-xs">
-                <span className="font-black text-slate-800 uppercase tracking-wider text-[10px] block">
-                  Détail des pièces &amp; main-d&apos;œuvre :
-                </span>
-
-                {mechanicQuotation.parts.map((p, idx) => (
-                  <div key={idx} className="flex justify-between text-slate-700">
-                    <span>• {p.name}</span>
-                    <span className="font-bold text-slate-900">{p.price.toLocaleString()} FCFA</span>
-                  </div>
                 ))}
-
-                <div className="flex justify-between text-slate-700">
-                  <span>• Main-d&apos;œuvre qualifiée (pose &amp; essais)</span>
-                  <span className="font-bold text-slate-900">{mechanicQuotation.laborFee.toLocaleString()} FCFA</span>
-                </div>
-
-                <div className="flex justify-between text-slate-700">
-                  <span>• Petites fournitures atelier</span>
-                  <span className="font-bold text-slate-900">{mechanicQuotation.workshopSupplies.toLocaleString()} FCFA</span>
-                </div>
-
-                <div className="pt-2 border-t border-slate-200 flex justify-between font-bold text-slate-900">
-                  <span>Sous-total Réparation :</span>
-                  <span>{mechanicQuotation.repairTotal.toLocaleString()} FCFA</span>
-                </div>
-
-                {/* Récapitulatif Global Intervention */}
-                <div className="pt-2 border-t-2 border-slate-200 space-y-1 text-slate-600">
-                  <div className="flex justify-between text-[11px]">
-                    <span>Frais de déplacement ({distanceKm} km × 100 F) :</span>
-                    <span>{travelFee.toLocaleString()} FCFA</span>
-                  </div>
-                  <div className="flex justify-between text-[11px]">
-                    <span>Frais de diagnostic ({currentCategoryConfig.shortName}) :</span>
-                    <span>{diagnosticFee.toLocaleString()} FCFA</span>
-                  </div>
-                  <div className="pt-2 border-t border-slate-300 flex justify-between font-black text-sm text-[#101B2A]">
-                    <span>Total Général Intervention :</span>
-                    <span className="text-base text-[#F28A38]">{fullInterventionTotal.toLocaleString()} FCFA</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Choix du client (Accepter ou Refuser) */}
-              <div className="flex flex-col gap-2 pt-1">
-                <button
-                  onClick={handleAcceptQuotation}
-                  className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2 active:scale-98"
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  <span>Accepter le devis &amp; Démarrer ({fullInterventionTotal.toLocaleString()} FCFA)</span>
-                </button>
-
-                <button
-                  onClick={handleRefuseQuotation}
-                  className="w-full py-3 px-4 bg-slate-100 hover:bg-rose-50 text-rose-700 font-bold text-xs rounded-xl border border-slate-200 hover:border-rose-200 transition cursor-pointer flex items-center justify-center gap-2"
-                >
-                  <XCircle className="w-4 h-4" />
-                  <span>Refuser la réparation (Payer seulement {initialTotalFee.toLocaleString()} FCFA)</span>
-                </button>
-              </div>
-
-              <div className="text-center pt-1">
-                <button
-                  onClick={() => alert("Appel téléphonique en direct avec le mécanicien...")}
-                  className="text-[11px] font-bold text-[#247BCE] hover:underline"
-                >
-                  📞 Échanger avec le mécanicien avant de décider
-                </button>
               </div>
             </div>
-          )}
 
-          {/* ================================================================= */}
-          {/* ÉTAPE F : SCÉNARIO REFUS DU DEVIS (RÈGLE 7)                       */}
-          {/* ================================================================= */}
-          {stage === "REFUSED_DIAG_ONLY" && (
-            <div className="space-y-4">
-              <div className="p-4 bg-rose-50 rounded-2xl border border-rose-200 space-y-2">
-                <div className="flex items-center gap-2 text-rose-800 font-bold text-sm">
-                  <XCircle className="w-5 h-5 text-rose-600 flex-shrink-0" />
-                  <span>Réparation refusée par le client</span>
-                </div>
-                <p className="text-xs text-rose-700 leading-relaxed">
-                  Conformément aux conditions acceptées avant votre demande, aucune réparation n&apos;est entreprise.
-                  Seuls les frais de déplacement ({travelFee.toLocaleString()} FCFA) et de diagnostic ({diagnosticFee.toLocaleString()} FCFA) sont dus.
-                </p>
-                <div className="p-2.5 bg-white rounded-xl border border-rose-100 text-[11px] text-slate-700 font-medium">
-                  📋 <strong>Compte-rendu technique remis :</strong> Panne constatée « {mechanicQuotation.faultIdentified} ». Vous pouvez solliciter un autre atelier.
-                </div>
-              </div>
-
-              <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex justify-between items-center text-xs">
-                <div>
-                  <span className="font-bold text-slate-900 block">Montant final à régler :</span>
-                  <span className="text-[10px] text-slate-500">Déplacement ({travelFee} F) + Diagnostic ({diagnosticFee} F)</span>
-                </div>
-                <span className="text-base font-black text-slate-900">{initialTotalFee.toLocaleString()} FCFA</span>
-              </div>
-
-              <button
-                onClick={() => setStage("COMPLETED")}
-                className="w-full py-3.5 bg-[#101B2A] hover:bg-slate-800 text-white font-black text-xs rounded-xl shadow-md transition cursor-pointer"
-              >
-                Régler les frais de diagnostic ({initialTotalFee.toLocaleString()} FCFA via {paymentMethod.toUpperCase()})
-              </button>
-            </div>
-          )}
-
-          {/* ================================================================= */}
-          {/* ÉTAPE G : REÇU ÉLECTRONIQUE ET CLÔTURE                             */}
-          {/* ================================================================= */}
-          {stage === "COMPLETED" && (
-            <div className="space-y-4 text-center py-2">
-              <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
-                <CheckCircle2 className="w-8 h-8" />
-              </div>
-
-              <div>
-                <h3 className="text-base font-black text-slate-900">
-                  {isQuotationAccepted ? "Intervention & Réparation terminées !" : "Diagnostic d'intervention clôturé !"}
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Transaction enregistrée dans la base SQLite ROVIA
-                </p>
-              </div>
-
-              {/* REÇU ÉLECTRONIQUE */}
-              <div className="p-5 bg-white rounded-3xl border-2 border-slate-200 shadow-sm text-left space-y-3">
-                <div className="flex justify-between items-start border-b border-slate-200 pb-3">
-                  <div>
-                    <h4 className="font-black text-xs text-[#101B2A] tracking-wider uppercase">ROVIA ASSISTANCE AUTOMOBILE</h4>
-                    <p className="text-[10px] text-slate-400">Reçu N° ROV-REC-{Date.now().toString().slice(-6)}</p>
-                  </div>
-                  <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                    ACQUITTÉ ✓
-                  </span>
-                </div>
-
-                <div className="space-y-1.5 text-xs">
-                  <div className="flex justify-between text-slate-600">
-                    <span>Client :</span>
-                    <span className="font-bold text-slate-900">{clientName}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Mécanicien :</span>
-                    <span className="font-bold text-slate-900">Mamadou Koné (Agréé)</span>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Véhicule :</span>
-                    <span className="font-bold text-slate-900">{vehicle}</span>
-                  </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>Lieu :</span>
-                    <span className="font-bold text-slate-900 truncate max-w-[200px]">{pickupAddress}</span>
-                  </div>
-
-                  <div className="pt-2 border-t border-slate-100 space-y-1">
-                    <div className="flex justify-between text-slate-600">
-                      <span>• Frais de déplacement ({distanceKm} km × 100 F) :</span>
-                      <span>{travelFee.toLocaleString()} FCFA</span>
+            {/* Corps déroulant du flux */}
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4">
+              
+              {/* ÉTAPE A : SÉLECTION & RÉCAPITULATIF INITIAL */}
+              {stage === "SELECTING" && (
+                <div className="space-y-4">
+                  {/* Catégories d'engins */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black text-slate-700 uppercase tracking-wider">
+                        1. Catégorie de votre engin
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-medium">Tarifs officiels</span>
                     </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>• Frais de diagnostic ({currentCategoryConfig.shortName}) :</span>
-                      <span>{diagnosticFee.toLocaleString()} FCFA</span>
+
+                    <div className="grid grid-cols-4 gap-2">
+                      {Object.entries(VEHICLE_CATEGORIES_CONFIG).map(([key, cat]) => {
+                        const isSelected = selectedCategory === key;
+                        return (
+                          <button
+                            key={key}
+                            onClick={() => handleSelectCategory(key)}
+                            className={`relative p-2 rounded-2xl border-2 transition text-center cursor-pointer flex flex-col items-center justify-between group ${
+                              isSelected
+                                ? "border-[#247BCE] bg-blue-50/90 shadow-md ring-2 ring-blue-100"
+                                : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50"
+                            }`}
+                          >
+                            {isSelected && (
+                              <div className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-[#247BCE] text-white flex items-center justify-center">
+                                <Check className="w-2.5 h-2.5" />
+                              </div>
+                            )}
+                            <span className="text-2xl my-0.5 transform group-hover:scale-110 transition">{cat.icon}</span>
+                            <span className="text-[11px] font-bold text-slate-900 leading-tight line-clamp-1">
+                              {cat.shortName}
+                            </span>
+                            <span className={`text-[10px] font-black mt-1 px-1.5 py-0.5 rounded-md ${
+                              isSelected ? "bg-[#247BCE] text-white" : "bg-slate-100 text-slate-700"
+                            }`}>
+                              {cat.onQuoteOnly ? "Devis" : `${cat.diagFee.toLocaleString()} F`}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
-                    {isQuotationAccepted ? (
-                      <div className="flex justify-between text-slate-600">
-                        <span>• Réparation (Pièces + Main-d&apos;œuvre) :</span>
-                        <span>{mechanicQuotation.repairTotal.toLocaleString()} FCFA</span>
-                      </div>
-                    ) : (
-                      <div className="flex justify-between text-rose-600 text-[11px] italic">
-                        <span>• Réparation :</span>
-                        <span>0 FCFA (Devis refusé par le client)</span>
-                      </div>
-                    )}
                   </div>
 
-                  <div className="pt-2 border-t border-slate-300 flex justify-between font-black text-sm text-[#101B2A]">
-                    <span>Total Réglé TTC :</span>
-                    <span className="text-base text-emerald-700">{totalAmountToPay.toLocaleString()} FCFA</span>
-                  </div>
-
-                  <div className="pt-1 flex justify-between text-[10px] text-slate-400">
-                    <span>Mode : {paymentMethod.toUpperCase()} Mobile Money</span>
-                    <span>Commission ROVIA (15%) incluse</span>
-                  </div>
-                </div>
-
-                <button
-                  onClick={() => window.print()}
-                  className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Imprimer / Télécharger le reçu</span>
-                </button>
-              </div>
-
-              {/* Évaluation */}
-              {!reviewSubmitted ? (
-                <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
-                  <p className="text-xs font-bold text-slate-800 mb-2">
-                    Comment s&apos;est passée l&apos;intervention ?
-                  </p>
-                  
-                  <div className="flex justify-center gap-1.5 mb-3">
-                    {[1, 2, 3, 4, 5].map((s) => (
-                      <button
-                        key={s}
-                        onClick={() => setRating(s)}
-                        className={`text-2xl transition cursor-pointer ${
-                          s <= rating ? "text-amber-500 scale-110" : "text-slate-300"
-                        }`}
-                      >
-                        ★
-                      </button>
-                    ))}
-                  </div>
-
-                  <button
-                    onClick={async () => {
-                      setReviewSubmitted(true);
-                      try {
-                        await submitReview({
-                          rating,
-                          comment: `Avis client ${rating}/5 : ${selectedTags.join(", ")}`,
-                          interventionId: currentRequestId || undefined,
-                        });
-                      } catch (e) {
-                        console.warn("Review error:", e);
-                      }
-                    }}
-                    className="w-full py-2.5 bg-[#F28A38] hover:bg-[#E07A2A] text-white font-bold text-xs rounded-xl shadow-md transition cursor-pointer"
+                  {/* Véhicule client associé */}
+                  <div 
+                    onClick={() => setShowVehicleModal(true)}
+                    className="flex items-center justify-between p-3 bg-gradient-to-r from-slate-50 to-blue-50/40 hover:from-slate-100 hover:to-blue-100/50 rounded-2xl border border-slate-200 cursor-pointer transition shadow-sm group"
                   >
-                    Envoyer mon évaluation
-                  </button>
-                </div>
-              ) : (
-                <div className="p-3 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-bold">
-                  ✓ Merci pour votre avis !
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-white text-[#247BCE] flex items-center justify-center shadow-sm border border-slate-200">
+                        <Car className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-xs font-black text-slate-900 block truncate">{vehicle}</span>
+                        <span className="text-[10px] text-slate-500 font-medium">Engin rattaché au dossier</span>
+                      </div>
+                    </div>
+                    <span className="text-xs font-bold text-[#247BCE] group-hover:underline flex items-center gap-0.5">
+                      <span>Changer</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </span>
+                  </div>
+
+                  {/* Constat client */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black text-slate-700 uppercase tracking-wider">
+                        2. Que constatez-vous ?
+                      </span>
+                      <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-bold border border-emerald-200">
+                        Pas d&apos;expertise requise
+                      </span>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={clientObservation}
+                      onChange={(e) => setClientObservation(e.target.value)}
+                      placeholder="Ex: Ne démarre plus, fumée blanche, bruit anormal..."
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#247BCE] focus:bg-white transition"
+                    />
+
+                    {/* Chips de symptômes fréquents */}
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {[
+                        "🛑 Ne démarre plus",
+                        "🔋 Batterie à plat",
+                        "🔊 Bruit suspect",
+                        "💨 Fumée / Chauffe",
+                        "🛞 Crevaison",
+                        "⚠️ Freins inefficaces",
+                        "⚡ Panne électrique",
+                      ].map((symptom) => {
+                        const cleanName = symptom.replace(/^[^\s]+\s/, "");
+                        const isPicked = clientObservation.includes(cleanName);
+                        return (
+                          <button
+                            key={symptom}
+                            onClick={() => setClientObservation(cleanName)}
+                            className={`text-[10px] font-bold px-2.5 py-1 rounded-lg border transition cursor-pointer flex items-center gap-1 ${
+                              isPicked
+                                ? "bg-[#101B2A] text-white border-[#101B2A] shadow-sm"
+                                : "bg-white text-slate-600 border-slate-200 hover:border-slate-300 hover:bg-slate-50"
+                            }`}
+                          >
+                            {symptom}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Récapitulatif des Frais Initiaux (Cahier des charges) */}
+                  <div className="p-4 bg-gradient-to-br from-blue-50/90 via-white to-slate-50 rounded-2xl border-2 border-blue-200 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between border-b border-blue-100 pb-2">
+                      <div className="flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4 text-[#247BCE]" />
+                        <span className="text-xs font-black text-[#101B2A] uppercase tracking-wider">
+                          Récapitulatif des frais initiaux
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-black text-blue-700 bg-white px-2 py-0.5 rounded-full border border-blue-200">
+                        Tarif garanti
+                      </span>
+                    </div>
+
+                    <div className="space-y-2 text-xs">
+                      {/* Frais de déplacement */}
+                      <div className="flex justify-between items-center text-slate-700">
+                        <div>
+                          <span className="font-bold text-slate-900 block">Frais de déplacement</span>
+                          <span className="text-[10px] text-slate-500">
+                            Distance estimée : {distanceKm} km × 100 FCFA/km
+                          </span>
+                        </div>
+                        <span className="font-black text-slate-900 bg-white px-2 py-1 rounded-lg border border-slate-200">
+                          {travelFee.toLocaleString()} FCFA
+                        </span>
+                      </div>
+
+                      {/* Frais de diagnostic */}
+                      <div className="flex justify-between items-center text-slate-700">
+                        <div>
+                          <span className="font-bold text-slate-900 block">
+                            Frais de diagnostic ({currentCategoryConfig.shortName})
+                          </span>
+                          <span className="text-[10px] text-slate-500">
+                            {currentCategoryConfig.desc}
+                          </span>
+                        </div>
+                        <span className="font-black text-slate-900 bg-white px-2 py-1 rounded-lg border border-slate-200">
+                          {currentCategoryConfig.onQuoteOnly ? "Sur devis" : `${diagnosticFee.toLocaleString()} FCFA`}
+                        </span>
+                      </div>
+
+                      {/* TOTAL INITIAL */}
+                      <div className="pt-2 border-t-2 border-dashed border-blue-200 flex justify-between items-center text-sm font-black text-[#101B2A]">
+                        <div>
+                          <span>Total Initial Garanti :</span>
+                          <span className="block text-[10px] text-slate-500 font-normal">Déplacement + Diagnostic sur place</span>
+                        </div>
+                        <span className="text-lg text-[#F28A38] font-black">
+                          {initialTotalFee.toLocaleString()} FCFA
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Explication transparente */}
+                    <div className="p-2.5 bg-blue-100/40 rounded-xl border border-blue-200/60 text-[11px] text-slate-700 leading-snug flex items-start gap-2">
+                      <Info className="w-4 h-4 text-[#247BCE] flex-shrink-0 mt-0.5" />
+                      <div>
+                        <strong>Ce montant ne comprend pas la réparation.</strong> Le prix de réparation sera chiffré par devis détaillé après examen sur place. Aucun engagement sans votre accord.
+                      </div>
+                    </div>
+
+                    {/* Case à cocher d'accord obligatoire */}
+                    <label className="flex items-start gap-2 pt-1 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={termsAccepted}
+                        onChange={(e) => setTermsAccepted(e.target.checked)}
+                        className="mt-0.5 w-4 h-4 rounded text-[#247BCE] focus:ring-0 cursor-pointer"
+                      />
+                      <span className="text-[11px] text-slate-700 font-bold leading-tight">
+                        J&apos;accepte les conditions tarifaires (Déplacement et diagnostic dus à l&apos;arrivée du mécanicien).
+                      </span>
+                    </label>
+                  </div>
+
+                  {/* Mode de règlement */}
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-black text-slate-700 uppercase tracking-wider block">
+                      Moyen de règlement :
+                    </span>
+                    <div className="grid grid-cols-4 gap-1.5">
+                      {[
+                        { id: "mtn", label: "MTN MoMo", badge: "🟡 MoMo" },
+                        { id: "moov", label: "Moov Money", badge: "🔵 Moov" },
+                        { id: "wave", label: "Wave", badge: "🔷 Wave" },
+                        { id: "cash", label: "Espèces", badge: "💵 Cash" },
+                      ].map((pay) => (
+                        <button
+                          key={pay.id}
+                          onClick={() => setPaymentMethod(pay.id as any)}
+                          className={`text-center py-2 px-1 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                            paymentMethod === pay.id
+                              ? "bg-[#101B2A] text-white border-[#101B2A] shadow-sm"
+                              : "bg-white text-slate-600 border-slate-200 hover:border-slate-300"
+                          }`}
+                        >
+                          <span className="block text-[11px]">{pay.badge}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               )}
 
+              {/* ÉTAPE B : RECHERCHE D'UN MÉCANICIEN */}
+              {stage === "SEARCHING" && (
+                <div className="py-8 text-center space-y-4">
+                  <div className="relative w-20 h-20 mx-auto flex items-center justify-center">
+                    <div className="absolute inset-0 rounded-full bg-blue-100 animate-ping opacity-60" />
+                    <div className="relative w-16 h-16 rounded-full bg-[#247BCE] text-white flex items-center justify-center shadow-lg">
+                      <Navigation className="w-8 h-8 animate-spin" />
+                    </div>
+                  </div>
+
+                  <div>
+                    <h3 className="text-base font-black text-slate-900">
+                      Recherche du mécanicien le plus proche...
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
+                      Localisation : {pickupAddress}
+                    </p>
+                  </div>
+
+                  <div className="p-3.5 bg-blue-50/80 rounded-2xl text-xs font-bold text-[#101B2A] border border-blue-200 max-w-xs mx-auto">
+                    Frais initiaux convenus : <strong>{initialTotalFee.toLocaleString()} FCFA</strong>
+                  </div>
+
+                  <button
+                    onClick={() => setStage("SELECTING")}
+                    className="text-xs font-bold text-slate-500 hover:text-rose-600 underline cursor-pointer"
+                  >
+                    Annuler la demande
+                  </button>
+                </div>
+              )}
+
+              {/* ÉTAPE C : MÉCANICIEN EN ROUTE */}
+              {stage === "EN_ROUTE" && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
+                        Arrivée dans {etaMinutes} min ({distanceKm} km)
+                      </span>
+                      <h3 className="text-base font-black text-slate-900 mt-1.5">
+                        Votre dépanneur arrive
+                      </h3>
+                    </div>
+                    <div className="w-10 h-10 rounded-2xl bg-orange-100 text-[#F28A38] flex items-center justify-center font-bold text-lg shadow-sm animate-pulse">
+                      ⚡
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex items-center justify-between">
+                    <div className="flex items-center gap-3">
+                      <div className="w-12 h-12 rounded-2xl bg-[#101B2A] text-white flex items-center justify-center font-black text-sm shadow-md">
+                        MK
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <h4 className="text-sm font-black text-slate-900">Mamadou Koné</h4>
+                          <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                        </div>
+                        <p className="text-[11px] text-slate-500 font-medium">Atelier Mobile Agréé Cotonou</p>
+                        <div className="flex items-center gap-1 text-[11px] font-bold text-amber-500 mt-0.5">
+                          ★ 4.9 <span className="text-slate-400 font-normal">(312 dépannages)</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <a
+                        href="tel:+22997123456"
+                        className="w-10 h-10 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white flex items-center justify-center shadow-md transition"
+                      >
+                        <Phone className="w-4 h-4" />
+                      </a>
+                      <button
+                        onClick={() => alert("Messagerie instantanée ROVIA connectée avec le mécanicien.")}
+                        className="w-10 h-10 rounded-xl bg-[#247BCE] hover:bg-blue-700 text-white flex items-center justify-center shadow-md transition"
+                      >
+                        <MessageSquare className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-3 bg-white rounded-2xl border border-slate-200 text-xs space-y-2">
+                    <div className="flex justify-between font-bold text-slate-700">
+                      <span>Déplacement en cours :</span>
+                      <span className="text-[#247BCE] font-black">{distanceKm} km restants</span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div className="h-full bg-[#247BCE] rounded-full transition-all duration-1000" style={{ width: `${Math.max(15, 100 - distanceKm * 10)}%` }} />
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={() => setStage("DIAGNOSING")}
+                    className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl transition cursor-pointer"
+                  >
+                    (Simuler : Le mécanicien arrive sur les lieux et débute le diagnostic)
+                  </button>
+                </div>
+              )}
+
+              {/* ÉTAPE D & E : DIAGNOSTIC & DEVIS */}
+              {(stage === "DIAGNOSING" || stage === "QUOTATION") && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-200">
+                    <div className="flex items-center gap-2">
+                      <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse" />
+                      <h3 className="text-base font-black text-[#101B2A]">
+                        Devis de réparation proposé
+                      </h3>
+                    </div>
+                    <span className="text-[10px] font-black text-amber-700 bg-amber-50 px-2.5 py-0.5 rounded-full border border-amber-200">
+                      Accord client obligatoire
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 bg-amber-50/90 rounded-2xl border border-amber-200 text-xs">
+                    <span className="font-bold text-amber-900 block mb-0.5">🔍 Panne identifiée après diagnostic :</span>
+                    <p className="text-amber-800 font-semibold">« {mechanicQuotation.faultIdentified} »</p>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 space-y-2.5 text-xs">
+                    <span className="font-black text-slate-800 uppercase tracking-wider text-[10px] block">
+                      Détail des pièces &amp; main-d&apos;œuvre :
+                    </span>
+
+                    {mechanicQuotation.parts.map((p, idx) => (
+                      <div key={idx} className="flex justify-between text-slate-700">
+                        <span>• {p.name}</span>
+                        <span className="font-bold text-slate-900">{p.price.toLocaleString()} FCFA</span>
+                      </div>
+                    ))}
+
+                    <div className="flex justify-between text-slate-700">
+                      <span>• Main-d&apos;œuvre qualifiée (pose &amp; essais)</span>
+                      <span className="font-bold text-slate-900">{mechanicQuotation.laborFee.toLocaleString()} FCFA</span>
+                    </div>
+
+                    <div className="flex justify-between text-slate-700">
+                      <span>• Petites fournitures atelier</span>
+                      <span className="font-bold text-slate-900">{mechanicQuotation.workshopSupplies.toLocaleString()} FCFA</span>
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200 flex justify-between font-bold text-slate-900">
+                      <span>Sous-total Réparation :</span>
+                      <span>{mechanicQuotation.repairTotal.toLocaleString()} FCFA</span>
+                    </div>
+
+                    <div className="pt-2 border-t-2 border-slate-200 space-y-1 text-slate-600">
+                      <div className="flex justify-between text-[11px]">
+                        <span>Frais de déplacement ({distanceKm} km × 100 F) :</span>
+                        <span>{travelFee.toLocaleString()} FCFA</span>
+                      </div>
+                      <div className="flex justify-between text-[11px]">
+                        <span>Frais de diagnostic ({currentCategoryConfig.shortName}) :</span>
+                        <span>{diagnosticFee.toLocaleString()} FCFA</span>
+                      </div>
+                      <div className="pt-2 border-t border-slate-300 flex justify-between font-black text-sm text-[#101B2A]">
+                        <span>Total Général Intervention :</span>
+                        <span className="text-base text-[#F28A38]">{fullInterventionTotal.toLocaleString()} FCFA</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2 pt-1">
+                    <button
+                      onClick={handleAcceptQuotation}
+                      className="w-full py-3.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs rounded-xl shadow-md transition cursor-pointer flex items-center justify-center gap-2 active:scale-98"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Accepter le devis &amp; Démarrer ({fullInterventionTotal.toLocaleString()} FCFA)</span>
+                    </button>
+
+                    <button
+                      onClick={handleRefuseQuotation}
+                      className="w-full py-3 px-4 bg-slate-100 hover:bg-rose-50 text-rose-700 font-bold text-xs rounded-xl border border-slate-200 hover:border-rose-200 transition cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      <span>Refuser la réparation (Payer seulement {initialTotalFee.toLocaleString()} FCFA)</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* ÉTAPE F : REFUS DU DEVIS */}
+              {stage === "REFUSED_DIAG_ONLY" && (
+                <div className="space-y-4">
+                  <div className="p-4 bg-rose-50 rounded-2xl border border-rose-200 space-y-2">
+                    <div className="flex items-center gap-2 text-rose-800 font-bold text-sm">
+                      <XCircle className="w-5 h-5 text-rose-600 flex-shrink-0" />
+                      <span>Réparation refusée par le client</span>
+                    </div>
+                    <p className="text-xs text-rose-700 leading-relaxed">
+                      Conformément aux conditions acceptées avant votre demande, aucune réparation n&apos;est entreprise.
+                      Seuls les frais de déplacement ({travelFee.toLocaleString()} FCFA) et de diagnostic ({diagnosticFee.toLocaleString()} FCFA) sont dus.
+                    </p>
+                    <div className="p-2.5 bg-white rounded-xl border border-rose-100 text-[11px] text-slate-700 font-medium">
+                      📋 <strong>Compte-rendu technique remis :</strong> Panne constatée « {mechanicQuotation.faultIdentified} ». Vous pouvez solliciter un autre atelier.
+                    </div>
+                  </div>
+
+                  <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200 flex justify-between items-center text-xs">
+                    <div>
+                      <span className="font-bold text-slate-900 block">Montant final à régler :</span>
+                      <span className="text-[10px] text-slate-500">Déplacement ({travelFee} F) + Diagnostic ({diagnosticFee} F)</span>
+                    </div>
+                    <span className="text-base font-black text-slate-900">{initialTotalFee.toLocaleString()} FCFA</span>
+                  </div>
+
+                  <button
+                    onClick={() => setStage("COMPLETED")}
+                    className="w-full py-3.5 bg-[#101B2A] hover:bg-slate-800 text-white font-black text-xs rounded-xl shadow-md transition cursor-pointer"
+                  >
+                    Régler les frais de diagnostic ({initialTotalFee.toLocaleString()} FCFA via {paymentMethod.toUpperCase()})
+                  </button>
+                </div>
+              )}
+
+              {/* ÉTAPE G : FACTURE & REÇU ÉLECTRONIQUE */}
+              {stage === "COMPLETED" && (
+                <div className="space-y-4 text-center py-2">
+                  <div className="w-14 h-14 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-sm">
+                    <CheckCircle2 className="w-8 h-8" />
+                  </div>
+
+                  <div>
+                    <h3 className="text-base font-black text-slate-900">
+                      {isQuotationAccepted ? "Intervention & Réparation terminées !" : "Diagnostic d'intervention clôturé !"}
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Transaction enregistrée dans la base SQLite ROVIA
+                    </p>
+                  </div>
+
+                  {/* REÇU ÉLECTRONIQUE */}
+                  <div className="p-5 bg-white rounded-3xl border-2 border-slate-200 shadow-sm text-left space-y-3">
+                    <div className="flex justify-between items-start border-b border-slate-200 pb-3">
+                      <div>
+                        <h4 className="font-black text-xs text-[#101B2A] tracking-wider uppercase">ROVIA ASSISTANCE AUTOMOBILE</h4>
+                        <p className="text-[10px] text-slate-400">Reçu N° ROV-REC-{Date.now().toString().slice(-6)}</p>
+                      </div>
+                      <span className="text-[10px] font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                        ACQUITTÉ ✓
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5 text-xs">
+                      <div className="flex justify-between text-slate-600">
+                        <span>Client :</span>
+                        <span className="font-bold text-slate-900">{clientName}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Mécanicien :</span>
+                        <span className="font-bold text-slate-900">Mamadou Koné (Agréé)</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Véhicule :</span>
+                        <span className="font-bold text-slate-900">{vehicle}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-600">
+                        <span>Lieu :</span>
+                        <span className="font-bold text-slate-900 truncate max-w-[200px]">{pickupAddress}</span>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-100 space-y-1">
+                        <div className="flex justify-between text-slate-600">
+                          <span>• Frais de déplacement ({distanceKm} km × 100 F) :</span>
+                          <span>{travelFee.toLocaleString()} FCFA</span>
+                        </div>
+                        <div className="flex justify-between text-slate-600">
+                          <span>• Frais de diagnostic ({currentCategoryConfig.shortName}) :</span>
+                          <span>{diagnosticFee.toLocaleString()} FCFA</span>
+                        </div>
+                        {isQuotationAccepted ? (
+                          <div className="flex justify-between text-slate-600">
+                            <span>• Réparation (Pièces + Main-d&apos;œuvre) :</span>
+                            <span>{mechanicQuotation.repairTotal.toLocaleString()} FCFA</span>
+                          </div>
+                        ) : (
+                          <div className="flex justify-between text-rose-600 text-[11px] italic">
+                            <span>• Réparation :</span>
+                            <span>0 FCFA (Devis refusé par le client)</span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-300 flex justify-between font-black text-sm text-[#101B2A]">
+                        <span>Total Réglé TTC :</span>
+                        <span className="text-base text-emerald-700">{totalAmountToPay.toLocaleString()} FCFA</span>
+                      </div>
+
+                      <div className="pt-1 flex justify-between text-[10px] text-slate-400">
+                        <span>Mode : {paymentMethod.toUpperCase()} Mobile Money</span>
+                        <span>Commission ROVIA (15%) incluse</span>
+                      </div>
+                    </div>
+
+                    <button
+                      onClick={() => window.print()}
+                      className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Imprimer / Télécharger le reçu</span>
+                    </button>
+                  </div>
+
+                  {/* Évaluation */}
+                  {!reviewSubmitted ? (
+                    <div className="p-4 bg-slate-50 rounded-2xl border border-slate-200">
+                      <p className="text-xs font-bold text-slate-800 mb-2">
+                        Comment s&apos;est passée l&apos;intervention ?
+                      </p>
+                      
+                      <div className="flex justify-center gap-1.5 mb-3">
+                        {[1, 2, 3, 4, 5].map((s) => (
+                          <button
+                            key={s}
+                            onClick={() => setRating(s)}
+                            className={`text-2xl transition cursor-pointer ${
+                              s <= rating ? "text-amber-500 scale-110" : "text-slate-300"
+                            }`}
+                          >
+                            ★
+                          </button>
+                        ))}
+                      </div>
+
+                      <button
+                        onClick={async () => {
+                          setReviewSubmitted(true);
+                          try {
+                            await submitReview({
+                              rating,
+                              comment: `Avis client ${rating}/5 : ${selectedTags.join(", ")}`,
+                              interventionId: currentRequestId || undefined,
+                            });
+                          } catch (e) {
+                            console.warn("Review error:", e);
+                          }
+                        }}
+                        className="w-full py-2.5 bg-[#F28A38] hover:bg-[#E07A2A] text-white font-bold text-xs rounded-xl shadow-md transition cursor-pointer"
+                      >
+                        Envoyer mon évaluation
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="p-3 bg-emerald-50 text-emerald-700 rounded-xl text-xs font-bold">
+                      ✓ Merci pour votre avis !
+                    </div>
+                  )}
+
+                  <button
+                    onClick={() => {
+                      setStage("SELECTING");
+                      setReviewSubmitted(false);
+                    }}
+                    className="w-full py-3 bg-[#101B2A] hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition cursor-pointer"
+                  >
+                    Nouvelle demande de dépannage
+                  </button>
+                </div>
+              )}
+
+            </div>
+
+            {/* STICKY ACTION BAR : TOUJOURS VISIBLE ET CLAIR */}
+            {stage === "SELECTING" && (
+              <div className="p-4 bg-white/95 backdrop-blur-md border-t border-slate-200/90 flex items-center justify-between gap-3 shadow-lg">
+                <div>
+                  <span className="text-[10px] text-slate-400 uppercase font-black tracking-wider block">Total initial</span>
+                  <div className="flex items-baseline gap-1">
+                    <span className="text-base font-black text-[#101B2A]">{initialTotalFee.toLocaleString()}</span>
+                    <span className="text-[10px] font-bold text-slate-500">FCFA</span>
+                  </div>
+                </div>
+
+                <button
+                  onClick={handleLaunchRequest}
+                  disabled={!termsAccepted}
+                  className={`flex-1 py-3.5 px-4 font-black text-xs sm:text-sm rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                    termsAccepted
+                      ? "bg-[#F28A38] hover:bg-[#E07A2A] active:scale-98 text-white shadow-orange-500/20"
+                      : "bg-slate-200 text-slate-400 cursor-not-allowed"
+                  }`}
+                >
+                  <span>CONFIRMER LA DEMANDE</span>
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* =================================================================== */}
+        {/* ONGLET 2 : HISTORIQUE DES INTERVENTIONS & REÇUS                      */}
+        {/* =================================================================== */}
+        {activeTab === "history" && (
+          <div className="flex-1 overflow-y-auto p-5 space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="text-sm font-black text-[#101B2A]">Historique de vos interventions</h3>
+              <span className="text-[11px] font-bold text-[#247BCE]">{pastInterventions.length} enregistrées</span>
+            </div>
+
+            {pastInterventions.length === 0 ? (
+              <div className="py-12 text-center space-y-2">
+                <FileText className="w-10 h-10 text-slate-300 mx-auto" />
+                <p className="text-xs font-bold text-slate-600">Aucune intervention enregistrée</p>
+                <p className="text-[11px] text-slate-400">Vos factures et reçus apparaîtront ici.</p>
+              </div>
+            ) : (
+              pastInterventions.map((item, idx) => (
+                <div key={item.id || idx} className="p-3.5 bg-slate-50 hover:bg-slate-100 rounded-2xl border border-slate-200 transition space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-black text-slate-900">{item.breakdownType || "Dépannage"}</span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      {item.status || "Terminé"}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 line-clamp-2">{item.description || item.addressText}</p>
+                  <div className="flex justify-between items-center pt-2 border-t border-slate-200/60 text-xs">
+                    <span className="text-slate-400 text-[10px]">
+                      {new Date(item.createdAt || Date.now()).toLocaleDateString("fr-FR")}
+                    </span>
+                    <button
+                      onClick={() => window.print()}
+                      className="text-[11px] font-bold text-[#247BCE] hover:underline flex items-center gap-1 cursor-pointer"
+                    >
+                      <Printer className="w-3 h-3" />
+                      <span>Reçu</span>
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* =================================================================== */}
+        {/* ONGLET 3 : MON GARAGE & GESTION DES VÉHICULES                       */}
+        {/* =================================================================== */}
+        {activeTab === "garage" && (
+          <div className="flex-1 overflow-y-auto p-5 space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+              <h3 className="text-sm font-black text-[#101B2A]">Vos engins enregistrés</h3>
               <button
                 onClick={() => {
-                  setStage("SELECTING");
-                  setReviewSubmitted(false);
-                  setViewMode("home");
+                  const b = prompt("Marque du véhicule (ex: Toyota, Yamaha, Peugeot) :");
+                  const m = prompt("Modèle (ex: Hilux, NMAX, 208) :");
+                  const p = prompt("Numéro d'immatriculation (ex: CI-1234-AB) :");
+                  if (b && m) {
+                    setVehiclesList((prev) => [...prev, { brand: b, model: m, plateNumber: p || "", type: "Véhicule" }]);
+                  }
                 }}
-                className="w-full py-3 bg-[#101B2A] hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition cursor-pointer"
+                className="text-[11px] font-bold text-[#247BCE] hover:underline flex items-center gap-1 cursor-pointer"
               >
-                Retour à l&apos;accueil ROVIA
+                <PlusCircle className="w-3.5 h-3.5" />
+                <span>Ajouter un engin</span>
               </button>
             </div>
-          )}
 
-        </div>
+            <div className="space-y-2">
+              {vehiclesList.map((v, idx) => (
+                <div
+                  key={v.plateNumber || idx}
+                  className="p-3 bg-white rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#247BCE] flex items-center justify-center font-bold">
+                      {v.type?.toLowerCase().includes("moto") ? "🏍️" : "🚗"}
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-black text-slate-900">{v.brand} {v.model}</h4>
+                      <p className="text-[10px] text-slate-500 font-medium">
+                        {v.plateNumber || "Sans immatriculation"} • {v.type || "Véhicule"}
+                      </p>
+                    </div>
+                  </div>
 
-        {/* =================================================================== */}
-        {/* FOOTER FIXE / STICKY ACTION BAR : TOUJOURS VISIBLE                  */}
-        {/* =================================================================== */}
-        {stage === "SELECTING" && (
-          <div className="p-4 bg-white/95 backdrop-blur-md border-t border-slate-200/90 flex items-center justify-between gap-3 shadow-lg">
-            <div>
-              <span className="text-[10px] text-slate-400 uppercase font-black tracking-wider block">Total initial</span>
-              <div className="flex items-baseline gap-1">
-                <span className="text-base font-black text-[#101B2A]">{initialTotalFee.toLocaleString()}</span>
-                <span className="text-[10px] font-bold text-slate-500">FCFA</span>
-              </div>
+                  <button
+                    onClick={() => {
+                      setVehicle(`${v.brand} ${v.model} (${v.plateNumber || ""})`);
+                      if (v.type?.toLowerCase().includes("moto")) setSelectedCategory("moto");
+                      else if (v.type?.toLowerCase().includes("camion")) setSelectedCategory("camion");
+                      else setSelectedCategory("voiture");
+                      setActiveTab("request");
+                    }}
+                    className="px-3 py-1 bg-slate-100 hover:bg-[#247BCE] hover:text-white rounded-xl text-[11px] font-bold text-slate-700 transition cursor-pointer"
+                  >
+                    Dépanner
+                  </button>
+                </div>
+              ))}
             </div>
-
-            <button
-              onClick={handleLaunchRequest}
-              disabled={!termsAccepted}
-              className={`flex-1 py-3.5 px-4 font-black text-xs sm:text-sm rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                termsAccepted
-                  ? "bg-[#F28A38] hover:bg-[#E07A2A] active:scale-98 text-white shadow-orange-500/20"
-                  : "bg-slate-200 text-slate-400 cursor-not-allowed"
-              }`}
-            >
-              <span>CONFIRMER LA DEMANDE</span>
-              <ChevronRight className="w-4 h-4" />
-            </button>
           </div>
         )}
 
