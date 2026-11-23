@@ -50,14 +50,14 @@ export async function POST(request: Request) {
       const newUser = await prisma.user.create({
         data: {
           role: "CLIENT",
-          phone: "+2250748921100",
+          phone: "+22997123456",
           phoneVerified: true,
           firstName: "Jean-Marie",
-          lastName: "Kouassi",
+          lastName: "Dossou",
           passwordHash: "secure_pass_123",
           clientProfile: {
             create: {
-              address: addressText || "Cocody Riviera Golf, Abidjan",
+              address: addressText || "Dantokpa, Cotonou, Bénin",
             },
           },
         },
@@ -79,9 +79,9 @@ export async function POST(request: Request) {
         vehicleId: vehicle?.id || null,
         breakdownType: breakdownType || "Panne générale",
         description: description || `Panne signalée pour véhicule : ${vehicleName || "Véhicule"}`,
-        latitude: Number(latitude) || 5.3491,
-        longitude: Number(longitude) || -4.0182,
-        addressText: addressText || "Cocody Riviera Golf, Abidjan",
+        latitude: Number(latitude) || 6.3685,
+        longitude: Number(longitude) || 2.4332,
+        addressText: addressText || "Dantokpa, Cotonou, Bénin",
         status: "SEARCHING",
       },
       include: {
