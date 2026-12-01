@@ -41,9 +41,27 @@ export default function MechanicRegister({ showModeTabs = false, onBack, onSucce
     "Diagnostic valise & OBD",
   ]);
 
-  const [idCardFile, setIdCardFile] = useState<string | null>(null);
-  const [proLicenseFile, setProLicenseFile] = useState<string | null>(null);
-  const [photoFile, setPhotoFile] = useState<string | null>(null);
+  const [idCardFile, setIdCardFile] = useState<{ fileName: string; fileBase64?: string } | null>(null);
+  const [proLicenseFile, setProLicenseFile] = useState<{ fileName: string; fileBase64?: string } | null>(null);
+  const [photoFile, setPhotoFile] = useState<{ fileName: string; fileBase64?: string } | null>(null);
+
+  const readFileAsBase64 = (
+    file: File | undefined,
+    setter: (val: { fileName: string; fileBase64?: string } | null) => void
+  ) => {
+    if (!file) {
+      setter(null);
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setter({
+        fileName: file.name,
+        fileBase64: typeof reader.result === "string" ? reader.result : undefined,
+      });
+    };
+    reader.readAsDataURL(file);
+  };
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -103,9 +121,16 @@ export default function MechanicRegister({ showModeTabs = false, onBack, onSucce
       interventionZone: interventionZone.trim() || "Cotonou, Bénin",
       specialties: selectedSpecialties,
       documents: [
-        { type: "ID_CARD", fileName: idCardFile, status: "PENDING" },
-        { type: "BUSINESS_LICENSE", fileName: proLicenseFile, status: "PENDING" },
-        ...(photoFile ? [{ type: "PHOTO", fileName: photoFile, status: "PENDING" }] : []),
+        { type: "ID_CARD", fileName: idCardFile.fileName, fileBase64: idCardFile.fileBase64, status: "PENDING" },
+        {
+          type: "BUSINESS_LICENSE",
+          fileName: proLicenseFile.fileName,
+          fileBase64: proLicenseFile.fileBase64,
+          status: "PENDING",
+        },
+        ...(photoFile
+          ? [{ type: "PHOTO", fileName: photoFile.fileName, fileBase64: photoFile.fileBase64, status: "PENDING" }]
+          : []),
       ],
     });
     setIsSubmitting(false);
@@ -360,11 +385,12 @@ export default function MechanicRegister({ showModeTabs = false, onBack, onSucce
             </div>
             <label className="cursor-pointer flex items-center justify-center gap-2 p-3 border border-dashed border-slate-300 hover:border-slate-900 rounded-xl text-xs text-slate-700 bg-slate-50 transition font-semibold">
               <Upload className="w-4 h-4 text-slate-500" />
-              <span>{idCardFile || "Sélectionner votre pièce d'identité (photo ou PDF)"}</span>
+              <span>{idCardFile?.fileName || "Sélectionner votre pièce d'identité (photo ou PDF)"}</span>
               <input
                 type="file"
+                accept="image/*,.pdf"
                 className="hidden"
-                onChange={(e) => setIdCardFile(e.target.files?.[0]?.name || null)}
+                onChange={(e) => readFileAsBase64(e.target.files?.[0], setIdCardFile)}
               />
             </label>
           </div>
@@ -381,11 +407,12 @@ export default function MechanicRegister({ showModeTabs = false, onBack, onSucce
             </div>
             <label className="cursor-pointer flex items-center justify-center gap-2 p-3 border border-dashed border-slate-300 hover:border-slate-900 rounded-xl text-xs text-slate-700 bg-slate-50 transition font-semibold">
               <Upload className="w-4 h-4 text-slate-500" />
-              <span>{proLicenseFile || "Sélectionner attestation, diplôme ou registre"}</span>
+              <span>{proLicenseFile?.fileName || "Sélectionner attestation, diplôme ou registre"}</span>
               <input
                 type="file"
+                accept="image/*,.pdf"
                 className="hidden"
-                onChange={(e) => setProLicenseFile(e.target.files?.[0]?.name || null)}
+                onChange={(e) => readFileAsBase64(e.target.files?.[0], setProLicenseFile)}
               />
             </label>
           </div>
@@ -402,11 +429,12 @@ export default function MechanicRegister({ showModeTabs = false, onBack, onSucce
             </div>
             <label className="cursor-pointer flex items-center justify-center gap-2 p-3 border border-dashed border-slate-300 hover:border-slate-900 rounded-xl text-xs text-slate-700 bg-slate-50 transition font-semibold">
               <Upload className="w-4 h-4 text-slate-500" />
-              <span>{photoFile || "Sélectionner une photo"}</span>
+              <span>{photoFile?.fileName || "Sélectionner une photo"}</span>
               <input
                 type="file"
+                accept="image/*"
                 className="hidden"
-                onChange={(e) => setPhotoFile(e.target.files?.[0]?.name || null)}
+                onChange={(e) => readFileAsBase64(e.target.files?.[0], setPhotoFile)}
               />
             </label>
           </div>

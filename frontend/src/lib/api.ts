@@ -396,7 +396,7 @@ export async function registerMechanic(params: {
   experienceYears?: number;
   interventionZone?: string;
   specialties?: string[];
-  documents?: Array<{ type: string; fileName: string; status?: string }>;
+  documents?: Array<{ type: string; fileName: string; fileBase64?: string; status?: string }>;
 }): Promise<{ success: boolean; user?: AuthenticatedUser; error?: string; message?: string }> {
   try {
     const base = getApiBase();
@@ -464,6 +464,35 @@ export async function fetchPlatformConfig(): Promise<{
     return json.success ? json.data : null;
   } catch {
     return null;
+  }
+}
+
+export async function uploadReplacementDocument(params: {
+  documentId?: string;
+  mechanicProfileId?: string;
+  type: string;
+  file: File;
+}): Promise<{ success: boolean; data?: any; error?: string }> {
+  try {
+    const base = getApiBase();
+    const formData = new FormData();
+    if (params.documentId) formData.append("documentId", params.documentId);
+    if (params.mechanicProfileId) formData.append("mechanicProfileId", params.mechanicProfileId);
+    formData.append("type", params.type);
+    formData.append("file", params.file);
+
+    const res = await fetch(`${base}/api/documents`, {
+      method: "POST",
+      credentials: "include",
+      body: formData,
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      return { success: false, error: json.error || "Erreur lors de l'envoi du document." };
+    }
+    return { success: true, data: json.data };
+  } catch {
+    return { success: false, error: "Erreur réseau lors de l'envoi du fichier." };
   }
 }
 

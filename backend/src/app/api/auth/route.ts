@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import fs from "fs/promises";
+import path from "path";
+import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import {
   attachSessionCookie,
@@ -175,16 +178,32 @@ export async function POST(request: Request) {
         }
       }
 
-      const docsList = Array.isArray(documents)
-        ? documents
-            .filter((d: any) => d?.type && d?.fileName)
-            .map((d: any) => ({
-              type: String(d.type),
-              fileName: String(d.fileName),
-              fileUrl: d.fileUrl ? String(d.fileUrl) : `/uploads/${d.fileName}`,
-              status: "PENDING",
-            }))
-        : [];
+      const uploadDir = path.join(process.cwd(), "uploads", "documents");
+      const preparedDocs: Array<{ type: string; fileName: string; storedFileName?: string }> = [];
+
+      if (Array.isArray(documents)) {
+        for (const d of documents) {
+          if (!d?.type || !d?.fileName) continue;
+          const safeName = String(d.fileName).replace(/[^a-zA-Z0-9._-]/g, "_");
+          let storedFileName: string | undefined;
+          if (d.fileBase64) {
+            try {
+              await fs.mkdir(uploadDir, { recursive: true });
+              const cleanB64 = String(d.fileBase64).replace(/^data:[^;]+;base64,/, "");
+              const buf = Buffer.from(cleanB64, "base64");
+              if (buf.length > 0 && buf.length <= 10 * 1024 * 1024) {
+                storedFileName = `${Date.now()}_${crypto.randomBytes(4).toString("hex")}_${safeName}`;
+                await fs.writeFile(path.join(uploadDir, storedFileName), buf);
+              }
+            } catch {}
+          }
+          preparedDocs.push({
+            type: String(d.type),
+            fileName: safeName,
+            storedFileName,
+          });
+        }
+      }
 
       const user = await prisma.user.create({
         data: {
@@ -203,7 +222,19 @@ export async function POST(request: Request) {
               interventionZone: interventionZone?.trim() || "Cotonou, Bénin",
               verificationStatus: "PENDING", // Validation administrative obligatoire
               isAvailable: false,
-              documents: docsList.length > 0 ? { create: docsList } : undefined,
+              documents:
+                preparedDocs.length > 0
+                  ? {
+                      create: preparedDocs.map((d) => ({
+                        type: d.type,
+                        fileName: d.fileName,
+                        fileUrl: d.storedFileName
+                          ? `/api/documents/pending?file=${encodeURIComponent(d.storedFileName)}`
+                          : `/uploads/${d.fileName}`,
+                        status: "PENDING",
+                      })),
+                    }
+                  : undefined,
             },
           },
         },
@@ -211,6 +242,22 @@ export async function POST(request: Request) {
           mechanicProfile: { include: { documents: true } },
         },
       });
+
+      // Mettre à jour l'URL canonique avec l'ID réel du document créé
+      if (user.mechanicProfile?.documents) {
+        for (let i = 0; i < user.mechanicProfile.documents.length; i++) {
+          const doc = user.mechanicProfile.documents[i];
+          const stored = preparedDocs[i]?.storedFileName;
+          const nextUrl = stored
+            ? `/api/documents/${doc.id}?file=${encodeURIComponent(stored)}`
+            : `/api/documents/${doc.id}`;
+          await prisma.mechanicDocument.update({
+            where: { id: doc.id },
+            data: { fileUrl: nextUrl },
+          });
+          doc.fileUrl = nextUrl;
+        }
+      }
 
       const res = NextResponse.json(
         {

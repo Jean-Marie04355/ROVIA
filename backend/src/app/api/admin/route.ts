@@ -141,6 +141,9 @@ export async function POST(request: Request) {
       requestId,
       userId,
       isActive,
+      documentId,
+      docStatus,
+      comment,
       complaintId,
       complaintStatus,
       adminNote,
@@ -233,6 +236,49 @@ export async function POST(request: Request) {
         message: `Statut mis à jour : ${newStatus}`,
         data: { ...updated, user: updated.user ? sanitizeUser(updated.user) : null },
       });
+    }
+
+    // 1B. VALIDATION OU REJET D'UN DOCUMENT INDIVIDUEL AVEC MOTIF
+    if (action === "REVIEW_DOCUMENT" && documentId) {
+      const nextDocStatus = docStatus === "VALIDATED" ? "VALIDATED" : "REJECTED";
+      const existingDoc = await prisma.mechanicDocument.findUnique({
+        where: { id: documentId },
+      });
+      if (!existingDoc) {
+        return NextResponse.json({ error: "Document introuvable." }, { status: 404 });
+      }
+
+      const updatedDoc = await prisma.mechanicDocument.update({
+        where: { id: documentId },
+        data: {
+          status: nextDocStatus,
+          comment:
+            nextDocStatus === "REJECTED"
+              ? comment?.trim() || "Document illisible ou non conforme. Veuillez le remplacer."
+              : comment?.trim() || null,
+        },
+      });
+
+      if (nextDocStatus === "REJECTED") {
+        await prisma.mechanicProfile.update({
+          where: { id: existingDoc.mechanicProfileId },
+          data: {
+            verificationStatus: "DOCUMENTS_REQUIRED",
+            isAvailable: false,
+            rejectionReason:
+              comment?.trim() || `Le document ${existingDoc.type} a été rejeté et doit être remplacé.`,
+          },
+        });
+      }
+
+      await logAdminActivity(
+        "REVIEW_DOCUMENT",
+        "MechanicDocument",
+        documentId,
+        `${nextDocStatus}${comment ? ` : ${comment}` : ""}`
+      );
+
+      return NextResponse.json({ success: true, data: updatedDoc });
     }
 
     // 2. MISE À JOUR GRILLE TARIFAIRE DIAGNOSTIC

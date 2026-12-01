@@ -41,7 +41,9 @@ import {
   Bell,
   LocateFixed,
   Hourglass,
-  FileCheck2
+  FileCheck2,
+  Upload,
+  FileText
 } from "lucide-react";
 import {
   fetchCurrentUser,
@@ -52,7 +54,8 @@ import {
   acceptBreakdownRequest,
   cancelInterventionByMechanic,
   updateInterventionStep,
-  fetchPlatformConfig
+  fetchPlatformConfig,
+  uploadReplacementDocument
 } from "@/lib/api";
 
 // Carte interactive Leaflet sans SSR
@@ -137,6 +140,14 @@ export default function RoviaMechanicHome({
   const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
   const [showWelcomePresentation, setShowWelcomePresentation] = useState<boolean>(false);
   const [liveDiagnosticFees, setLiveDiagnosticFees] = useState<Record<string, number>>(DIAGNOSTIC_FEES);
+  const [mechanicDocs, setMechanicDocs] = useState<any[]>(
+    Array.isArray(mechanicProfile?.documents) ? mechanicProfile.documents : []
+  );
+  const [profileRejectionReason, setProfileRejectionReason] = useState<string | null>(
+    mechanicProfile?.rejectionReason || null
+  );
+  const [uploadingDocId, setUploadingDocId] = useState<string | null>(null);
+  const [docUploadMessage, setDocUploadMessage] = useState<string | null>(null);
 
   // Navigation par onglets professionnels (5 onglets complets)
   const [activeTab, setActiveTab] = useState<"dashboard" | "requests" | "active" | "earnings" | "profile">("dashboard");
@@ -579,12 +590,18 @@ export default function RoviaMechanicHome({
     setIsRefreshingStatus(true);
     const user = await fetchCurrentUser();
     setIsRefreshingStatus(false);
-    if (user?.mechanicProfile?.verificationStatus) {
+    if (user?.mechanicProfile) {
+      if (Array.isArray(user.mechanicProfile.documents)) {
+        setMechanicDocs(user.mechanicProfile.documents);
+      }
+      setProfileRejectionReason(user.mechanicProfile.rejectionReason || null);
       const nextStatus = user.mechanicProfile.verificationStatus as VerificationStatus;
-      setVerificationStatus(nextStatus);
-      if (nextStatus === "APPROVED") {
-        setIsOnline(true);
-        setShowWelcomePresentation(true);
+      if (nextStatus) {
+        setVerificationStatus(nextStatus);
+        if (nextStatus === "APPROVED") {
+          setIsOnline(true);
+          setShowWelcomePresentation(true);
+        }
       }
     }
   }, []);
@@ -606,17 +623,43 @@ export default function RoviaMechanicHome({
     }
     const interval = setInterval(async () => {
       const user = await fetchCurrentUser();
-      const nextStatus = user?.mechanicProfile?.verificationStatus as VerificationStatus | undefined;
-      if (nextStatus && nextStatus !== verificationStatus) {
-        setVerificationStatus(nextStatus);
-        if (nextStatus === "APPROVED") {
-          setIsOnline(true);
-          setShowWelcomePresentation(true);
+      if (user?.mechanicProfile) {
+        if (Array.isArray(user.mechanicProfile.documents)) {
+          setMechanicDocs(user.mechanicProfile.documents);
+        }
+        setProfileRejectionReason(user.mechanicProfile.rejectionReason || null);
+        const nextStatus = user.mechanicProfile.verificationStatus as VerificationStatus | undefined;
+        if (nextStatus && nextStatus !== verificationStatus) {
+          setVerificationStatus(nextStatus);
+          if (nextStatus === "APPROVED") {
+            setIsOnline(true);
+            setShowWelcomePresentation(true);
+          }
         }
       }
     }, 6000);
     return () => clearInterval(interval);
   }, [verificationStatus]);
+
+  const handleReplaceRejectedDoc = async (doc: { id?: string; type: string }, file: File | undefined) => {
+    if (!file) return;
+    setUploadingDocId(doc.id || doc.type);
+    setDocUploadMessage(null);
+    const res = await uploadReplacementDocument({
+      documentId: doc.id,
+      mechanicProfileId: mechanicId,
+      type: doc.type,
+      file,
+    });
+    setUploadingDocId(null);
+
+    if (res.success) {
+      setDocUploadMessage(`Document "${file.name}" envoyé avec succès pour vérification.`);
+      await handleRefreshVerification();
+    } else {
+      setDocUploadMessage(res.error || "Erreur lors de l'envoi du document.");
+    }
+  };
 
   const handleCompleteWelcome = () => {
     if (typeof window !== "undefined") {
@@ -627,7 +670,9 @@ export default function RoviaMechanicHome({
 
   if (verificationStatus !== "APPROVED") {
     const isRejected = verificationStatus === "REJECTED" || verificationStatus === "SUSPENDED";
-    const docsCount = Array.isArray(mechanicProfile?.documents) ? mechanicProfile.documents.length : 2;
+    const rejectedDocs = mechanicDocs.filter((d) => d.status === "REJECTED");
+    const needsDocAction = verificationStatus === "DOCUMENTS_REQUIRED" || rejectedDocs.length > 0;
+    const docsCount = mechanicDocs.length || 2;
     return (
       <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
         {/* Barre supérieure sobre alignée avec le tableau de bord */}
@@ -655,9 +700,9 @@ export default function RoviaMechanicHome({
 
         {/* Contenu principal sur fond clair #F8FAFC */}
         <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
-          <div className="max-w-lg w-full bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
+          <div className="max-w-xl w-full bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
             <div className="flex items-start gap-4">
-              {isRejected ? (
+              {isRejected || needsDocAction ? (
                 <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center flex-shrink-0">
                   <AlertTriangle className="w-6 h-6" />
                 </div>
@@ -670,27 +715,42 @@ export default function RoviaMechanicHome({
               <div className="space-y-1">
                 <span
                   className={`inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md border ${
-                    isRejected
+                    isRejected || needsDocAction
                       ? "bg-rose-50 text-rose-700 border-rose-200"
                       : "bg-amber-50 text-amber-800 border-amber-200"
                   }`}
                 >
-                  {isRejected ? `Statut : ${verificationStatus}` : "Vérification en cours"}
+                  {isRejected
+                    ? `Statut : ${verificationStatus}`
+                    : needsDocAction
+                    ? "Document rejeté • Remplacement requis"
+                    : "Vérification en cours"}
                 </span>
                 <h1 className="text-lg font-black text-slate-900">
                   {isRejected
                     ? "Dossier refusé ou suspendu"
+                    : needsDocAction
+                    ? "Pièce justificative à remplacer"
                     : "Validation de votre dossier professionnel"}
                 </h1>
                 <p className="text-xs text-slate-600 leading-relaxed">
                   {isRejected
-                    ? mechanicProfile?.rejectionReason ||
+                    ? profileRejectionReason ||
                       "Votre dossier n'a pas pu être validé. Contactez l'administration ROVIA."
+                    : needsDocAction
+                    ? "Un ou plusieurs documents ont été rejetés par l'administration. Veuillez consulter le motif ci-dessous et soumettre le nouveau fichier."
                     : "Votre candidature est en cours d'examen par l'administration ROVIA. L'accès au radar GPS et aux demandes s'activera dès approbation."}
                 </p>
               </div>
             </div>
 
+            {docUploadMessage && (
+              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                {docUploadMessage}
+              </div>
+            )}
+
+            {/* Liste détaillée des documents & remplacement direct si rejeté */}
             {!isRejected && (
               <div className="border-t border-b border-slate-100 py-4 space-y-3 text-xs">
                 <div className="flex items-center justify-between">
@@ -703,13 +763,96 @@ export default function RoviaMechanicHome({
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-600 font-medium flex items-center gap-2">
-                    <Hourglass className="w-4 h-4 text-amber-600 animate-spin" style={{ animationDuration: "5s" }} />
-                    <span>Contrôle des justificatifs ({docsCount})</span>
-                  </span>
-                  <span className="font-bold text-amber-700">En attente</span>
-                </div>
+                {mechanicDocs.length > 0 ? (
+                  <div className="space-y-2 pt-1">
+                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                      Vos pièces justificatives ({docsCount})
+                    </span>
+                    {mechanicDocs.map((doc) => {
+                      const docRejected = doc.status === "REJECTED";
+                      const docValidated = doc.status === "VALIDATED";
+                      return (
+                        <div
+                          key={doc.id}
+                          className={`p-3 rounded-2xl border space-y-2 ${
+                            docRejected
+                              ? "bg-rose-50/70 border-rose-200"
+                              : docValidated
+                              ? "bg-emerald-50/50 border-emerald-200"
+                              : "bg-slate-50 border-slate-200"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-bold text-slate-800 flex items-center gap-1.5 truncate">
+                              <FileText className="w-3.5 h-3.5 text-slate-500 flex-shrink-0" />
+                              <span className="truncate">{doc.type} • {doc.fileName}</span>
+                            </span>
+                            <span
+                              className={`text-[10px] font-black px-2 py-0.5 rounded-full ${
+                                docRejected
+                                  ? "bg-rose-100 text-rose-700"
+                                  : docValidated
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {docRejected ? "Rejeté" : docValidated ? "Validé ✓" : "En attente"}
+                            </span>
+                          </div>
+
+                          {docRejected && (
+                            <div className="space-y-2">
+                              <p className="text-[11px] font-semibold text-rose-700">
+                                Motif du rejet : {doc.comment || profileRejectionReason || "Document non conforme."}
+                              </p>
+                              <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 bg-[#101B2A] hover:bg-slate-800 text-white text-[11px] font-bold rounded-xl transition">
+                                <Upload className="w-3.5 h-3.5" />
+                                <span>
+                                  {uploadingDocId === doc.id
+                                    ? "Envoi en cours..."
+                                    : "Remplacer et soumettre ce document"}
+                                </span>
+                                <input
+                                  type="file"
+                                  accept="image/*,.pdf"
+                                  className="hidden"
+                                  disabled={uploadingDocId === doc.id}
+                                  onChange={(e) => handleReplaceRejectedDoc(doc, e.target.files?.[0])}
+                                />
+                              </label>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600 font-medium flex items-center gap-2">
+                      <Hourglass className="w-4 h-4 text-amber-600 animate-spin" style={{ animationDuration: "5s" }} />
+                      <span>Contrôle des justificatifs ({docsCount})</span>
+                    </span>
+                    <span className="font-bold text-amber-700">En attente</span>
+                  </div>
+                )}
+
+                {verificationStatus === "DOCUMENTS_REQUIRED" && rejectedDocs.length === 0 && (
+                  <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 space-y-2">
+                    <p className="text-[11px] font-semibold text-rose-700">
+                      Message de l&apos;administration : {profileRejectionReason || "Veuillez transmettre un justificatif complémentaire."}
+                    </p>
+                    <label className="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 bg-[#101B2A] hover:bg-slate-800 text-white text-[11px] font-bold rounded-xl transition">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>{uploadingDocId === "ID_CARD" ? "Envoi en cours..." : "Soumettre un nouveau document"}</span>
+                      <input
+                        type="file"
+                        accept="image/*,.pdf"
+                        className="hidden"
+                        onChange={(e) => handleReplaceRejectedDoc({ type: "ID_CARD" }, e.target.files?.[0])}
+                      />
+                    </label>
+                  </div>
+                )}
 
                 <div className="flex items-center justify-between text-slate-400">
                   <span className="font-medium flex items-center gap-2">

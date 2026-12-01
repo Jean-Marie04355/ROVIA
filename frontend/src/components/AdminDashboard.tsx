@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import dynamic from "next/dynamic";
 import {
   Shield,
@@ -28,6 +28,11 @@ import {
   ChevronRight,
   Menu,
   X,
+  Eye,
+  Download,
+  TrendingUp,
+  Clock,
+  FileSpreadsheet,
 } from "lucide-react";
 
 const RoviaRealMap = dynamic(() => import("@/components/RoviaRealMap"), {
@@ -41,6 +46,15 @@ const RoviaRealMap = dynamic(() => import("@/components/RoviaRealMap"), {
 
 interface AdminDashboardProps {
   onLogout: () => void;
+}
+
+interface AdminDoc {
+  id: string;
+  type: string;
+  fileName: string;
+  fileUrl: string;
+  status: string;
+  comment?: string | null;
 }
 
 interface AdminMechanic {
@@ -57,7 +71,7 @@ interface AdminMechanic {
   currentLatitude?: number | null;
   currentLongitude?: number | null;
   lastLocationUpdate?: string | null;
-  documents: Array<{ id: string; type: string; fileName: string; status: string }>;
+  documents: AdminDoc[];
   status: "PENDING" | "IN_REVIEW" | "APPROVED" | "REJECTED" | "DOCUMENTS_REQUIRED" | "SUSPENDED";
   rejectionReason?: string | null;
   ratingAverage: number;
@@ -92,35 +106,51 @@ const FEE_LABELS: Array<{ key: string; icon: string; label: string }> = [
 const SECTION_META: Record<AdminSection, { title: string; subtitle: string }> = {
   overview: {
     title: "Vue d'ensemble des opérations",
-    subtitle: "Supervision en temps réel du réseau ROVIA à Cotonou",
+    subtitle: "Indicateurs temps réel, courbe d'activité et supervision Cotonou",
   },
   mechanics: {
-    title: "Gestion des mécaniciens & agréments",
-    subtitle: "Validation des dossiers, pièces justificatives et statut GPS",
+    title: "Mécaniciens, Agréments & Documents",
+    subtitle: "Consultation, archivage et contrôle pièce par pièce des justificatifs",
   },
   interventions: {
     title: "Interventions & Radar Cotonou",
-    subtitle: "Suivi des demandes clients, missions actives et déblocages",
+    subtitle: "Suivi en direct des demandes clients et déblocage opérationnel",
   },
   pricing: {
     title: "Grille tarifaire officielle",
-    subtitle: "Frais fixes de diagnostic par catégorie (déplacement 0 FCFA)",
+    subtitle: "Tarifs fixes de diagnostic par catégorie (déplacement offert 0 FCFA)",
   },
   finance: {
-    title: "Finance & Commissions",
-    subtitle: "Encaissements diagnostics, part mécaniciens et taux plateforme",
+    title: "Finance, Commissions & Export",
+    subtitle: "Suivi des encaissements diagnostics, reversements et taux plateforme",
   },
   clients: {
     title: "Clients, Avis & Réclamations",
-    subtitle: "Modération des comptes clients, notes et traitement des litiges",
+    subtitle: "Annuaire clients, évaluations qualité et gestion des litiges",
   },
 };
+
+function getDocUrl(doc: AdminDoc, download: boolean = false): string {
+  const base = doc.fileUrl && doc.fileUrl.startsWith("/api/documents/")
+    ? doc.fileUrl
+    : `/api/documents/${doc.id}`;
+  if (!download) return base;
+  return base.includes("?") ? `${base}&download=1` : `${base}?download=1`;
+}
+
+function isImageFile(fileName: string): boolean {
+  const lower = fileName.toLowerCase();
+  return lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".webp");
+}
 
 export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminSection>("overview");
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [livePolling, setLivePolling] = useState<boolean>(true);
+  const [lastUpdatedAt, setLastUpdatedAt] = useState<string>("");
+
   const [mechanics, setMechanics] = useState<AdminMechanic[]>([]);
   const [requests, setRequests] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
@@ -132,6 +162,7 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const [diagnosticGrid, setDiagnosticGrid] = useState<Record<string, number>>(DEFAULT_FEES);
   const [notification, setNotification] = useState<{ text: string; type?: "success" | "error" } | null>(null);
 
+  // Filtres & Modals
   const [mechFilter, setMechFilter] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED">("ALL");
   const [mechSearch, setMechSearch] = useState("");
   const [reasonModal, setReasonModal] = useState<{
@@ -141,25 +172,37 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
     reason: string;
   } | null>(null);
 
+  // Visionneuse de document & rejet individuel avec motif
+  const [viewerDoc, setViewerDoc] = useState<{
+    mechanicId: string;
+    mechanicName: string;
+    doc: AdminDoc;
+  } | null>(null);
+  const [docRejectReason, setDocRejectReason] = useState<string>(
+    "Document illisible ou expiré. Merci de téléverser une copie nette."
+  );
+
   const [reqFilter, setReqFilter] = useState<"ALL" | "SEARCHING" | "ACCEPTED" | "COMPLETED" | "CANCELLED">("ALL");
   const [showRadarMap, setShowRadarMap] = useState<boolean>(true);
+  const [clientSearch, setClientSearch] = useState("");
   const [complaintNoteMap, setComplaintNoteMap] = useState<Record<string, string>>({});
+  const [chartMode, setChartMode] = useState<"requests" | "revenue">("requests");
 
   const notify = (text: string, type: "success" | "error" = "success") => {
     setNotification({ text, type });
     setTimeout(() => setNotification(null), 4000);
   };
 
-  const loadSnapshot = useCallback(async () => {
+  const loadSnapshot = useCallback(async (silent: boolean = false) => {
     try {
-      setIsLoading(true);
+      if (!silent) setIsLoading(true);
       const res = await fetch("/api/admin", {
         cache: "no-store",
         credentials: "include",
       });
       const json = await res.json();
       if (!res.ok || !json.success) {
-        notify(json.error || "Impossible de charger les données administrateur.", "error");
+        if (!silent) notify(json.error || "Impossible de charger les données administrateur.", "error");
         return;
       }
 
@@ -213,7 +256,7 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
       setReviews(Array.isArray(snap.reviews) ? snap.reviews : []);
       setComplaints(Array.isArray(snap.complaints) ? snap.complaints : []);
 
-      if (snap.config) {
+      if (snap.config && !silent) {
         if (typeof snap.config.commissionRate === "number") {
           setCommissionRate(snap.config.commissionRate);
         }
@@ -221,17 +264,26 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           setDiagnosticGrid({ ...DEFAULT_FEES, ...snap.config.diagnosticFees });
         }
       }
+      setLastUpdatedAt(new Date().toLocaleTimeString("fr-FR"));
     } catch (e) {
       console.warn("Admin loadSnapshot error:", e);
-      notify("Erreur réseau lors du chargement des données.", "error");
     } finally {
-      setIsLoading(false);
+      if (!silent) setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    loadSnapshot();
+    loadSnapshot(false);
   }, [loadSnapshot]);
+
+  // Actualisation temps réel toutes les 5 secondes
+  useEffect(() => {
+    if (!livePolling) return;
+    const interval = setInterval(() => {
+      loadSnapshot(true);
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [livePolling, loadSnapshot]);
 
   const callAdminAction = async (payload: Record<string, unknown>) => {
     const res = await fetch("/api/admin", {
@@ -272,7 +324,29 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           : "refusé";
       notify(`Le dossier de ${name} a été ${label}.`);
       setReasonModal(null);
-      await loadSnapshot();
+      await loadSnapshot(true);
+    }
+  };
+
+  const handleReviewDocument = async (
+    docId: string,
+    docStatus: "VALIDATED" | "REJECTED",
+    comment?: string
+  ) => {
+    const res = await callAdminAction({
+      action: "REVIEW_DOCUMENT",
+      documentId: docId,
+      docStatus,
+      comment,
+    });
+    if (res) {
+      notify(
+        docStatus === "VALIDATED"
+          ? "Document validé dans le dossier."
+          : "Document rejeté : le mécanicien a reçu le motif et peut le remplacer."
+      );
+      setViewerDoc(null);
+      await loadSnapshot(true);
     }
   };
 
@@ -295,12 +369,8 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const handleRequestAction = async (requestId: string, action: "CANCEL_REQUEST" | "RELEASE_REQUEST") => {
     const res = await callAdminAction({ action, requestId });
     if (res) {
-      notify(
-        action === "RELEASE_REQUEST"
-          ? "Mission libérée et remise en recherche."
-          : "Demande annulée."
-      );
-      await loadSnapshot();
+      notify(action === "RELEASE_REQUEST" ? "Mission libérée." : "Demande annulée.");
+      await loadSnapshot(true);
     }
   };
 
@@ -312,7 +382,7 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
     });
     if (res) {
       notify(`Compte client ${fullName} ${!currentActive ? "réactivé" : "suspendu"}.`);
-      await loadSnapshot();
+      await loadSnapshot(true);
     }
   };
 
@@ -325,8 +395,36 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
     });
     if (res) {
       notify("Statut de la réclamation mis à jour.");
-      await loadSnapshot();
+      await loadSnapshot(true);
     }
+  };
+
+  const handleExportPaymentsCsv = () => {
+    const rows = [
+      ["Date", "Mécanicien", "Client", "Méthode", "Montant (FCFA)", "Commission (FCFA)", "Net Atelier (FCFA)", "Statut"],
+      ...payments.map((p) => [
+        new Date(p.createdAt).toLocaleDateString("fr-FR"),
+        p.intervention?.mechanic?.user
+          ? `${p.intervention.mechanic.user.firstName} ${p.intervention.mechanic.user.lastName}`
+          : "N/A",
+        p.intervention?.request?.client?.user
+          ? `${p.intervention.request.client.user.firstName} ${p.intervention.request.client.user.lastName}`
+          : "N/A",
+        p.paymentMethod,
+        String(p.amount || 0),
+        String(p.commissionFee || 0),
+        String(p.mechanicPayout || 0),
+        p.status,
+      ]),
+    ];
+    const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `rovia_finances_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   // KPIs calculés
@@ -337,7 +435,12 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const approvedCount = mechanics.filter((m) => m.status === "APPROVED").length;
   const onlineGpsCount = mechanics.filter((m) => m.status === "APPROVED" && m.isAvailable).length;
 
-  const activeRequestsCount = requests.filter((r) => r.status === "SEARCHING" || r.status === "ACCEPTED").length;
+  const searchingCount = requests.filter((r) => r.status === "SEARCHING").length;
+  const acceptedCount = requests.filter((r) => r.status === "ACCEPTED").length;
+  const completedCount = requests.filter((r) => r.status === "COMPLETED").length;
+  const cancelledCount = requests.filter((r) => r.status === "CANCELLED").length;
+  const activeRequestsCount = searchingCount + acceptedCount;
+
   const completedPayments = payments.filter((p) => p.status === "COMPLETED");
   const totalRevenue = completedPayments.reduce((sum, p) => sum + (p.amount || 0), 0);
   const totalCommission = completedPayments.reduce((sum, p) => sum + (p.commissionFee || 0), 0);
@@ -351,6 +454,48 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const openComplaintsCount = complaints.filter(
     (c) => c.status === "OPEN" || c.status === "IN_INVESTIGATION"
   ).length;
+
+  // Données graphe temps réel sur 7 derniers jours (depuis SQLite requests & payments)
+  const chartSeries = useMemo(() => {
+    const days: Array<{ key: string; label: string; requestsCount: number; revenue: number }> = [];
+    const now = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now);
+      d.setDate(now.getDate() - i);
+      const key = d.toISOString().slice(0, 10);
+      const label = d.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit" });
+      days.push({ key, label, requestsCount: 0, revenue: 0 });
+    }
+    requests.forEach((r) => {
+      const key = new Date(r.createdAt).toISOString().slice(0, 10);
+      const slot = days.find((d) => d.key === key);
+      if (slot) slot.requestsCount += 1;
+    });
+    completedPayments.forEach((p) => {
+      const key = new Date(p.createdAt).toISOString().slice(0, 10);
+      const slot = days.find((d) => d.key === key);
+      if (slot) slot.revenue += p.amount || 0;
+    });
+    return days;
+  }, [requests, completedPayments]);
+
+  const maxChartValue = Math.max(
+    1,
+    ...chartSeries.map((d) => (chartMode === "requests" ? d.requestsCount : d.revenue))
+  );
+
+  // Répartition par catégorie d'engin
+  const categoryStats = useMemo(() => {
+    const counts: Record<string, number> = { Voiture: 0, Moto: 0, Camion: 0, Autre: 0 };
+    requests.forEach((r) => {
+      const text = `${r.breakdownType || ""} ${r.description || ""}`.toLowerCase();
+      if (text.includes("moto") || text.includes("tricycle")) counts.Moto += 1;
+      else if (text.includes("camion") || text.includes("tracteur") || text.includes("chantier")) counts.Camion += 1;
+      else if (text.includes("voiture") || text.includes("corolla") || text.includes("peugeot")) counts.Voiture += 1;
+      else counts.Autre += 1;
+    });
+    return counts;
+  }, [requests]);
 
   const filteredMechanics = mechanics.filter((m) => {
     if (mechFilter === "PENDING" && m.status !== "PENDING" && m.status !== "DOCUMENTS_REQUIRED" && m.status !== "IN_REVIEW") {
@@ -373,6 +518,13 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const filteredRequests = requests.filter((r) => {
     if (reqFilter === "ALL") return true;
     return r.status === reqFilter;
+  });
+
+  const filteredClients = clients.filter((c) => {
+    if (!clientSearch.trim()) return true;
+    const q = clientSearch.toLowerCase();
+    const fullName = `${c.user?.firstName || ""} ${c.user?.lastName || ""}`.toLowerCase();
+    return fullName.includes(q) || (c.user?.phone || "").toLowerCase().includes(q);
   });
 
   const navItems: Array<{
@@ -416,10 +568,9 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col lg:flex-row font-sans">
       {/* ===================================================================== */}
-      {/* SIDEBAR LATÉRALE FIXE (MODÈLE COCKPIT OPÉRATIONNEL)                   */}
+      {/* SIDEBAR LATÉRALE FIXE (COCKPIT OPÉRATIONNEL)                          */}
       {/* ===================================================================== */}
       <aside className="hidden lg:flex lg:w-64 lg:flex-col lg:fixed lg:inset-y-0 bg-[#0F172A] text-white border-r border-slate-800 z-30">
-        {/* Marque Admin */}
         <div className="px-5 h-16 flex items-center gap-3 border-b border-slate-800">
           <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
             <Shield className="w-4 h-4" />
@@ -430,7 +581,6 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           </div>
         </div>
 
-        {/* Navigation verticale */}
         <nav className="flex-1 px-3 py-5 space-y-1 overflow-y-auto">
           {navItems.map((item) => {
             const active = activeTab === item.key;
@@ -449,11 +599,7 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                   <span>{item.label}</span>
                 </span>
                 {item.badge !== undefined && (
-                  <span
-                    className={`px-2 py-0.5 text-[10px] font-black rounded-full ${
-                      item.badgeColor || "bg-slate-700 text-white"
-                    }`}
-                  >
+                  <span className={`px-2 py-0.5 text-[10px] font-black rounded-full ${item.badgeColor || "bg-slate-700 text-white"}`}>
                     {item.badge}
                   </span>
                 )}
@@ -462,15 +608,14 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           })}
         </nav>
 
-        {/* Pied de sidebar */}
         <div className="p-4 border-t border-slate-800 space-y-3">
           <div className="px-3 py-2.5 rounded-xl bg-white/5 border border-white/10">
             <div className="flex items-center gap-2">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span className={`w-2 h-2 rounded-full ${livePolling ? "bg-emerald-400 animate-pulse" : "bg-slate-400"}`} />
               <span className="text-[11px] font-bold text-slate-200">Cotonou • SQLite Live</span>
             </div>
             <p className="text-[10px] text-slate-400 mt-0.5">
-              {onlineGpsCount} mécanicien(s) GPS actif(s)
+              {onlineGpsCount} GPS actif • {lastUpdatedAt || "Sync..."}
             </p>
           </div>
 
@@ -484,9 +629,7 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
         </div>
       </aside>
 
-      {/* ===================================================================== */}
-      {/* DRAWER MOBILE                                                         */}
-      {/* ===================================================================== */}
+      {/* DRAWER MOBILE */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div className="fixed inset-0 bg-slate-900/60" onClick={() => setMobileMenuOpen(false)} />
@@ -536,7 +679,6 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
       {/* CONTENU PRINCIPAL                                                     */}
       {/* ===================================================================== */}
       <div className="flex-1 lg:pl-64 flex flex-col min-h-screen">
-        {/* Top Bar Workspace */}
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -556,12 +698,19 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           </div>
 
           <div className="flex items-center gap-2 flex-shrink-0">
-            <span className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>{onlineGpsCount} en ligne GPS</span>
-            </span>
             <button
-              onClick={loadSnapshot}
+              onClick={() => setLivePolling(!livePolling)}
+              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-bold cursor-pointer transition ${
+                livePolling
+                  ? "bg-emerald-50 border-emerald-200 text-emerald-700"
+                  : "bg-slate-100 border-slate-200 text-slate-500"
+              }`}
+            >
+              <span className={`w-2 h-2 rounded-full ${livePolling ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
+              <span>{livePolling ? "Temps réel : ON (5s)" : "Temps réel : PAUSE"}</span>
+            </button>
+            <button
+              onClick={() => loadSnapshot(false)}
               disabled={isLoading}
               className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
             >
@@ -571,7 +720,6 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           </div>
         </header>
 
-        {/* Corps dynamique */}
         <main className="p-4 sm:p-8 space-y-6 max-w-6xl w-full mx-auto">
           {notification && (
             <div
@@ -591,11 +739,11 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           )}
 
           {/* ================================================================= */}
-          {/* SECTION 0 : VUE D'ENSEMBLE (COCKPIT)                              */}
+          {/* SECTION 0 : VUE D'ENSEMBLE DÉTAILLÉE + GRAPHE TEMPS RÉEL          */}
           {/* ================================================================= */}
           {activeTab === "overview" && (
             <div className="space-y-6">
-              {/* 4 KPI Cards */}
+              {/* 4 KPIs principaux */}
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
@@ -605,33 +753,33 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                     {approvedCount} <span className="text-xs font-bold text-slate-400">/ {mechanics.length}</span>
                   </p>
                   <span className="text-[11px] font-semibold text-emerald-600 block">
-                    {onlineGpsCount} actif(s) GPS en ce moment
+                    {onlineGpsCount} connecté(s) GPS
                   </span>
                 </div>
 
                 <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    Dossiers à valider
+                    Dossiers à contrôler
                   </span>
                   <p className="text-2xl font-black text-amber-500">{pendingCount}</p>
                   <span className="text-[11px] font-medium text-slate-500 block">
-                    En attente de contrôle Admin
+                    Pièces justificatives en attente
                   </span>
                 </div>
 
                 <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    Missions en cours
+                    Demandes actives
                   </span>
                   <p className="text-2xl font-black text-[#247BCE]">{activeRequestsCount}</p>
                   <span className="text-[11px] font-medium text-slate-500 block">
-                    Sur {requests.length} demande(s) totales
+                    {completedCount} terminée(s) • {requests.length} total
                   </span>
                 </div>
 
                 <div className="p-5 bg-white rounded-2xl border border-slate-200 shadow-2xs space-y-1">
                   <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">
-                    Diagnostics encaissés
+                    Revenus Diagnostics
                   </span>
                   <p className="text-2xl font-black text-emerald-600">{totalRevenue.toLocaleString()} F</p>
                   <span className="text-[11px] font-semibold text-indigo-600 block">
@@ -640,18 +788,133 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                 </div>
               </div>
 
-              {/* Grille 2 colonnes : Dossiers à valider + Radar Live */}
+              {/* GRAPHE TEMPS RÉEL + RÉPARTITION OPÉRATIONNELLE */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                {/* Graphe temps réel sur 7 jours */}
+                <div className="lg:col-span-8 bg-white rounded-3xl border border-slate-200 p-6 flex flex-col justify-between space-y-5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-black text-slate-900 flex items-center gap-2">
+                        <TrendingUp className="w-4 h-4 text-indigo-600" />
+                        <span>Activité temps réel (7 derniers jours)</span>
+                      </h2>
+                      <p className="text-[11px] text-slate-500">
+                        Calculé en direct depuis SQLite • Dernière synchro : {lastUpdatedAt || "En cours..."}
+                      </p>
+                    </div>
+
+                    <div className="flex bg-slate-100 p-1 rounded-xl gap-1 self-start sm:self-auto">
+                      <button
+                        onClick={() => setChartMode("requests")}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                          chartMode === "requests" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500"
+                        }`}
+                      >
+                        Missions
+                      </button>
+                      <button
+                        onClick={() => setChartMode("revenue")}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                          chartMode === "revenue" ? "bg-white text-emerald-700 shadow-2xs" : "text-slate-500"
+                        }`}
+                      >
+                        Revenus (F)
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Graphe SVG Barres + Courbe */}
+                  <div className="w-full pt-2">
+                    <div className="grid grid-cols-7 gap-2 sm:gap-4 items-end h-44 border-b border-slate-200 pb-2 px-1">
+                      {chartSeries.map((day) => {
+                        const val = chartMode === "requests" ? day.requestsCount : day.revenue;
+                        const pct = Math.max(6, Math.round((val / maxChartValue) * 100));
+                        return (
+                          <div key={day.key} className="flex flex-col items-center justify-end h-full group">
+                            <span className="text-[10px] font-black text-slate-700 mb-1.5">
+                              {chartMode === "requests" ? val : val > 0 ? `${(val / 1000).toFixed(1)}k` : "0"}
+                            </span>
+                            <div className="w-full max-w-[38px] flex-1 flex items-end">
+                              <div
+                                style={{ height: `${pct}%` }}
+                                className={`w-full rounded-t-xl transition-all duration-500 ${
+                                  chartMode === "requests"
+                                    ? "bg-gradient-to-t from-indigo-600 to-[#247BCE] group-hover:from-indigo-700"
+                                    : "bg-gradient-to-t from-emerald-600 to-emerald-400"
+                                }`}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="grid grid-cols-7 gap-2 sm:gap-4 pt-2 text-center">
+                      {chartSeries.map((day) => (
+                        <span key={day.key} className="text-[10px] font-semibold text-slate-500 capitalize">
+                          {day.label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Répartition statuts & catégories */}
+                <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-6 space-y-5">
+                  <div className="space-y-3">
+                    <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                      Répartition des demandes
+                    </h3>
+                    {[
+                      { label: "En recherche", count: searchingCount, color: "bg-amber-500" },
+                      { label: "En intervention", count: acceptedCount, color: "bg-[#247BCE]" },
+                      { label: "Terminées", count: completedCount, color: "bg-emerald-500" },
+                      { label: "Annulées", count: cancelledCount, color: "bg-slate-400" },
+                    ].map((row) => {
+                      const pct = requests.length > 0 ? Math.round((row.count / requests.length) * 100) : 0;
+                      return (
+                        <div key={row.label} className="space-y-1 text-xs">
+                          <div className="flex justify-between">
+                            <span className="font-semibold text-slate-700">{row.label}</span>
+                            <span className="font-black text-slate-900">
+                              {row.count} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="h-2 bg-slate-100 rounded-full overflow-hidden">
+                            <div style={{ width: `${pct}%` }} className={`h-full rounded-full ${row.color}`} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="pt-4 border-t border-slate-100 space-y-2">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                      Engins pris en charge
+                    </h4>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      {Object.entries(categoryStats).map(([cat, count]) => (
+                        <div key={cat} className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex justify-between">
+                          <span className="font-semibold text-slate-600">{cat}</span>
+                          <strong className="text-slate-900">{count}</strong>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Validations prioritaires + Radar GPS */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-5 space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                     <h2 className="text-xs font-black uppercase tracking-wider text-slate-900">
-                      Validations prioritaires ({pendingCount})
+                      Validations &amp; pièces en attente ({pendingCount})
                     </h2>
                     <button
                       onClick={() => selectSection("mechanics")}
                       className="text-[11px] font-bold text-indigo-600 hover:underline flex items-center gap-0.5 cursor-pointer"
                     >
-                      <span>Tout voir</span>
+                      <span>Gérer</span>
                       <ChevronRight className="w-3.5 h-3.5" />
                     </button>
                   </div>
@@ -660,7 +923,7 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                     <div className="py-8 text-center space-y-1">
                       <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto" />
                       <p className="text-xs font-bold text-slate-700">Aucun dossier en attente</p>
-                      <p className="text-[11px] text-slate-400">Tous les mécaniciens ont été traités.</p>
+                      <p className="text-[11px] text-slate-400">Tous les dossiers mécaniciens sont à jour.</p>
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -686,39 +949,13 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                               onClick={() => selectSection("mechanics")}
                               className="px-3 py-1.5 bg-white border border-slate-200 text-slate-700 text-[11px] font-bold rounded-xl cursor-pointer"
                             >
-                              Examiner
+                              Consulter docs ({m.documents.length})
                             </button>
                           </div>
                         </div>
                       ))}
                     </div>
                   )}
-
-                  {/* Dernières demandes */}
-                  <div className="pt-2 border-t border-slate-100 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <h3 className="text-xs font-black uppercase tracking-wider text-slate-900">
-                        Activité récente
-                      </h3>
-                      <button
-                        onClick={() => selectSection("interventions")}
-                        className="text-[11px] font-bold text-[#247BCE] hover:underline cursor-pointer"
-                      >
-                        Détails →
-                      </button>
-                    </div>
-                    {requests.slice(0, 3).map((r) => (
-                      <div key={r.id} className="flex items-center justify-between text-xs py-1.5 border-b border-slate-50 last:border-0">
-                        <div className="min-w-0 pr-2">
-                          <strong className="text-slate-800 block truncate">{r.breakdownType}</strong>
-                          <span className="text-[11px] text-slate-400 block truncate">{r.addressText}</span>
-                        </div>
-                        <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
-                          {r.status}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
                 </div>
 
                 <div className="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-4 space-y-3">
@@ -728,10 +965,10 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                       <span>Radar GPS Cotonou en direct</span>
                     </span>
                     <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                      {onlineGpsCount} actif(s)
+                      {onlineGpsCount} mécanicien(s) GPS actif
                     </span>
                   </div>
-                  <div className="h-[380px] rounded-2xl overflow-hidden border border-slate-200">
+                  <div className="h-[340px] rounded-2xl overflow-hidden border border-slate-200">
                     <RoviaRealMap
                       clientCoords={{ lat: 6.3685, lng: 2.4332 }}
                       clientAddress="Centre Cotonou"
@@ -759,7 +996,7 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           )}
 
           {/* ================================================================= */}
-          {/* SECTION 1 : MÉCANICIENS                                           */}
+          {/* SECTION 1 : MÉCANICIENS & CONSULTATION / REJET DES DOCUMENTS      */}
           {/* ================================================================= */}
           {activeTab === "mechanics" && (
             <div className="space-y-4">
@@ -805,13 +1042,13 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                   Aucun mécanicien ne correspond à ce filtre.
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div className="space-y-4">
                   {filteredMechanics.map((mech) => (
                     <div
                       key={mech.id}
-                      className="p-5 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-4"
+                      className="p-5 sm:p-6 bg-white border border-slate-200 rounded-3xl shadow-2xs space-y-4"
                     >
-                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
                         <div className="space-y-2">
                           <div className="flex flex-wrap items-center gap-2">
                             <h3 className="text-sm font-black text-slate-900">{mech.name}</h3>
@@ -830,7 +1067,7 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                                 : mech.status === "PENDING"
                                 ? "En attente"
                                 : mech.status === "DOCUMENTS_REQUIRED"
-                                ? "Pièces requises"
+                                ? "Document rejeté"
                                 : mech.status === "SUSPENDED"
                                 ? "Suspendu"
                                 : "Refusé"}
@@ -875,31 +1112,9 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                               ))}
                             </div>
                           )}
-
-                          <div className="flex flex-wrap items-center gap-2 pt-1 text-xs text-indigo-600 font-bold">
-                            {mech.documents.length === 0 ? (
-                              <span className="text-slate-400 font-normal">Aucun document attaché</span>
-                            ) : (
-                              mech.documents.map((doc) => (
-                                <span
-                                  key={doc.id}
-                                  className="inline-flex items-center gap-1 bg-indigo-50/70 px-2.5 py-1 rounded-lg border border-indigo-100"
-                                >
-                                  <FileText className="w-3.5 h-3.5" />
-                                  <span>{doc.type} : {doc.fileName}</span>
-                                </span>
-                              ))
-                            )}
-                          </div>
-
-                          {mech.rejectionReason && (
-                            <p className="text-[11px] font-semibold text-rose-700 bg-rose-50 px-3 py-1.5 rounded-xl border border-rose-200 inline-block">
-                              Motif enregistré : {mech.rejectionReason}
-                            </p>
-                          )}
                         </div>
 
-                        <div className="flex flex-wrap items-center gap-2 self-start lg:self-center">
+                        <div className="flex flex-wrap items-center gap-2 self-start">
                           {(mech.status === "PENDING" || mech.status === "DOCUMENTS_REQUIRED" || mech.status === "IN_REVIEW") && (
                             <>
                               <button
@@ -907,32 +1122,19 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                                   setReasonModal({
                                     id: mech.id,
                                     name: mech.name,
-                                    action: "DOCUMENTS_REQUIRED",
-                                    reason: "Merci de fournir une copie plus lisible de votre CIP/CNI.",
-                                  })
-                                }
-                                className="px-3.5 py-2 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold rounded-xl transition cursor-pointer"
-                              >
-                                Complément
-                              </button>
-                              <button
-                                onClick={() =>
-                                  setReasonModal({
-                                    id: mech.id,
-                                    name: mech.name,
                                     action: "REJECT",
-                                    reason: "Dossier incomplet ou justificatif professionnel non conforme.",
+                                    reason: "Dossier non conforme aux critères ROVIA.",
                                   })
                                 }
                                 className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl transition cursor-pointer"
                               >
-                                Refuser
+                                Refuser dossier
                               </button>
                               <button
                                 onClick={() => handleMechanicStatus(mech.id, mech.name, "APPROVE")}
                                 className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl shadow-xs transition cursor-pointer"
                               >
-                                Approuver ✓
+                                Approuver le compte ✓
                               </button>
                             </>
                           )}
@@ -964,6 +1166,92 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                             </button>
                           )}
                         </div>
+                      </div>
+
+                      {/* PIÈCES JUSTIFICATIVES CONSULTABLES, ENREGISTRABLES ET REJETABLES INDIVIDUELLEMENT */}
+                      <div className="pt-3 border-t border-slate-100 space-y-2">
+                        <span className="text-[10px] font-black uppercase tracking-wider text-slate-400 block">
+                          Pièces justificatives ({mech.documents.length}) — Consulter, enregistrer ou rejeter un document
+                        </span>
+                        {mech.documents.length === 0 ? (
+                          <p className="text-xs text-slate-400">Aucun document joint à ce dossier.</p>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                            {mech.documents.map((doc) => {
+                              const isDocRej = doc.status === "REJECTED";
+                              const isDocVal = doc.status === "VALIDATED";
+                              return (
+                                <div
+                                  key={doc.id}
+                                  className={`p-3 rounded-2xl border space-y-2 text-xs ${
+                                    isDocRej
+                                      ? "bg-rose-50/70 border-rose-200"
+                                      : isDocVal
+                                      ? "bg-emerald-50/50 border-emerald-200"
+                                      : "bg-slate-50 border-slate-200"
+                                  }`}
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="min-w-0">
+                                      <span className="text-[10px] font-black uppercase text-slate-500 block">
+                                        {doc.type}
+                                      </span>
+                                      <span className="font-bold text-slate-900 block truncate">
+                                        {doc.fileName}
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`text-[9px] font-black px-2 py-0.5 rounded-full flex-shrink-0 ${
+                                        isDocRej
+                                          ? "bg-rose-100 text-rose-700"
+                                          : isDocVal
+                                          ? "bg-emerald-100 text-emerald-700"
+                                          : "bg-amber-100 text-amber-800"
+                                      }`}
+                                    >
+                                      {isDocRej ? "Rejeté" : isDocVal ? "Validé" : "À vérifier"}
+                                    </span>
+                                  </div>
+
+                                  {doc.comment && (
+                                    <p className="text-[11px] font-semibold text-rose-700">
+                                      Motif : {doc.comment}
+                                    </p>
+                                  )}
+
+                                  <div className="flex items-center gap-1.5 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setDocRejectReason(
+                                          doc.comment || "Document illisible ou non conforme. Merci de le remplacer."
+                                        );
+                                        setViewerDoc({
+                                          mechanicId: mech.id,
+                                          mechanicName: mech.name,
+                                          doc,
+                                        });
+                                      }}
+                                      className="flex-1 py-1.5 px-2.5 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition"
+                                    >
+                                      <Eye className="w-3.5 h-3.5" />
+                                      <span>Consulter</span>
+                                    </button>
+                                    <a
+                                      href={getDocUrl(doc, true)}
+                                      download={doc.fileName}
+                                      title="Enregistrer le document"
+                                      className="py-1.5 px-2.5 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-[11px] font-bold flex items-center gap-1 transition"
+                                    >
+                                      <Download className="w-3.5 h-3.5" />
+                                      <span>Enregistrer</span>
+                                    </a>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
 
                       {reasonModal && reasonModal.id === mech.id && (
@@ -1016,10 +1304,10 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                 <div className="flex flex-wrap gap-1.5">
                   {[
                     { key: "ALL", label: `Toutes (${requests.length})` },
-                    { key: "SEARCHING", label: `En recherche (${requests.filter((r) => r.status === "SEARCHING").length})` },
-                    { key: "ACCEPTED", label: `En cours (${requests.filter((r) => r.status === "ACCEPTED").length})` },
-                    { key: "COMPLETED", label: `Terminées (${requests.filter((r) => r.status === "COMPLETED").length})` },
-                    { key: "CANCELLED", label: `Annulées (${requests.filter((r) => r.status === "CANCELLED").length})` },
+                    { key: "SEARCHING", label: `En recherche (${searchingCount})` },
+                    { key: "ACCEPTED", label: `En cours (${acceptedCount})` },
+                    { key: "COMPLETED", label: `Terminées (${completedCount})` },
+                    { key: "CANCELLED", label: `Annulées (${cancelledCount})` },
                   ].map((item) => (
                     <button
                       key={item.key}
@@ -1084,6 +1372,10 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                       ? `${mechUser.firstName} ${mechUser.lastName}`.trim()
                       : null;
                     const paymentAmt = req.intervention?.payment?.amount;
+                    const minutesWaiting = Math.max(
+                      1,
+                      Math.round((Date.now() - new Date(req.createdAt).getTime()) / 60000)
+                    );
 
                     return (
                       <div
@@ -1106,8 +1398,12 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                               {req.status}
                             </span>
                             <h3 className="text-sm font-black text-slate-900">{req.breakdownType}</h3>
-                            <span className="text-[11px] text-slate-400">
-                              {new Date(req.createdAt).toLocaleString("fr-FR")}
+                            <span className="text-[11px] text-slate-400 flex items-center gap-1">
+                              <Clock className="w-3 h-3" />
+                              <span>{new Date(req.createdAt).toLocaleString("fr-FR")}</span>
+                              {req.status === "SEARCHING" && (
+                                <strong className="text-amber-700">({minutesWaiting} min)</strong>
+                              )}
                             </span>
                           </div>
 
@@ -1157,7 +1453,7 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           )}
 
           {/* ================================================================= */}
-          {/* SECTION 3 : TARIFS OFFICIELS (SPLIT 2 COLONNES)                   */}
+          {/* SECTION 3 : TARIFS OFFICIELS                                      */}
           {/* ================================================================= */}
           {activeTab === "pricing" && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -1181,7 +1477,7 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                     <span>Grille des frais de diagnostic (SQLite)</span>
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Les tarifs enregistrés ici sont appliqués automatiquement côté Client et côté Mécanicien.
+                    Les tarifs enregistrés ici s&apos;appliquent immédiatement chez le Client et le Mécanicien.
                   </p>
                 </div>
 
@@ -1222,7 +1518,7 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           )}
 
           {/* ================================================================= */}
-          {/* SECTION 4 : FINANCE & COMMISSIONS                                 */}
+          {/* SECTION 4 : FINANCE, COMMISSIONS & EXPORT CSV                     */}
           {/* ================================================================= */}
           {activeTab === "finance" && (
             <div className="space-y-6">
@@ -1256,10 +1552,10 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
 
               <div className="p-6 bg-white border border-slate-200 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-sm font-black text-slate-900">Taux de commission plateforme</h2>
-                  <p className="text-xs text-slate-500">Enregistré dans SQLite (appliqué aux nouveaux encaissements)</p>
+                  <h2 className="text-sm font-black text-slate-900">Taux de commission &amp; Export comptable</h2>
+                  <p className="text-xs text-slate-500">Persisté dans SQLite et exportable au format CSV</p>
                 </div>
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <input
                     type="number"
                     min={0}
@@ -1274,6 +1570,13 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                     className="px-5 py-2.5 bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs rounded-xl transition cursor-pointer"
                   >
                     Enregistrer
+                  </button>
+                  <button
+                    onClick={handleExportPaymentsCsv}
+                    className="px-4 py-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold text-xs rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Exporter CSV</span>
                   </button>
                 </div>
               </div>
@@ -1344,14 +1647,27 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           {activeTab === "clients" && (
             <div className="space-y-6">
               <div className="p-6 bg-white border border-slate-200 rounded-3xl space-y-4">
-                <h2 className="text-xs font-black text-slate-900 uppercase tracking-wider">
-                  Comptes Clients ({clients.length})
-                </h2>
-                {clients.length === 0 ? (
-                  <p className="text-xs text-slate-500">Aucun client enregistré.</p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <h2 className="text-xs font-black text-slate-900 uppercase tracking-wider">
+                    Comptes Clients ({filteredClients.length})
+                  </h2>
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={clientSearch}
+                      onChange={(e) => setClientSearch(e.target.value)}
+                      placeholder="Rechercher client..."
+                      className="w-full pl-8 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                    />
+                  </div>
+                </div>
+
+                {filteredClients.length === 0 ? (
+                  <p className="text-xs text-slate-500">Aucun client trouvé.</p>
                 ) : (
                   <div className="divide-y divide-slate-100">
-                    {clients.map((c) => {
+                    {filteredClients.map((c) => {
                       const fullName = c.user ? `${c.user.firstName} ${c.user.lastName}`.trim() : "Client";
                       const active = c.user?.isActive !== false;
                       return (
@@ -1468,6 +1784,88 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           )}
         </main>
       </div>
+
+      {/* ===================================================================== */}
+      {/* MODAL VISIONNEUSE DE DOCUMENT (CONSULTER / ENREGISTRER / REJETER)     */}
+      {/* ===================================================================== */}
+      {viewerDoc && (
+        <div className="fixed inset-0 z-50 bg-slate-900/75 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4">
+              <div>
+                <span className="text-[10px] font-black uppercase tracking-wider text-indigo-600 block">
+                  {viewerDoc.doc.type} • Dossier de {viewerDoc.mechanicName}
+                </span>
+                <h3 className="text-sm font-black text-slate-900">{viewerDoc.doc.fileName}</h3>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <a
+                  href={getDocUrl(viewerDoc.doc, true)}
+                  download={viewerDoc.doc.fileName}
+                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold rounded-xl flex items-center gap-1.5 transition"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Enregistrer</span>
+                </a>
+                <button
+                  onClick={() => setViewerDoc(null)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Zone d'aperçu */}
+            <div className="flex-1 bg-slate-100 p-4 overflow-auto flex items-center justify-center min-h-[320px]">
+              {isImageFile(viewerDoc.doc.fileName) ? (
+                <img
+                  src={getDocUrl(viewerDoc.doc, false)}
+                  alt={viewerDoc.doc.fileName}
+                  className="max-h-[440px] max-w-full rounded-xl shadow-md object-contain bg-white"
+                />
+              ) : (
+                <iframe
+                  src={getDocUrl(viewerDoc.doc, false)}
+                  title={viewerDoc.doc.fileName}
+                  className="w-full h-[420px] rounded-xl border border-slate-200 bg-white"
+                />
+              )}
+            </div>
+
+            {/* Actions administratives sur ce document précis */}
+            <div className="p-5 border-t border-slate-200 bg-slate-50 space-y-3">
+              <div>
+                <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                  Motif en cas de rejet (affiché directement chez le mécanicien pour remplacement) :
+                </label>
+                <input
+                  type="text"
+                  value={docRejectReason}
+                  onChange={(e) => setDocRejectReason(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-slate-300 rounded-xl text-xs font-medium focus:outline-none focus:border-indigo-600"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <button
+                  onClick={() => handleReviewDocument(viewerDoc.doc.id, "REJECTED", docRejectReason)}
+                  className="px-4 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-black rounded-xl transition cursor-pointer"
+                >
+                  Rejeter ce document avec motif
+                </button>
+                <button
+                  onClick={() => handleReviewDocument(viewerDoc.doc.id, "VALIDATED")}
+                  className="px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl transition cursor-pointer"
+                >
+                  Valider ce document ✓
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
