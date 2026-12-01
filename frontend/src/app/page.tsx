@@ -7,7 +7,20 @@ import ClientRegister from "@/components/ClientRegister";
 import MechanicRegister from "@/components/MechanicRegister";
 import LoginScreen from "@/components/LoginScreen";
 import { AuthenticatedUser, fetchCurrentUser, logoutUser } from "@/lib/api";
-import { Wrench, User, ArrowRight, Shield, LogOut } from "lucide-react";
+import {
+  Wrench,
+  User,
+  ArrowRight,
+  ShieldCheck,
+  LogOut,
+  MapPin,
+  Clock,
+  CheckCircle2,
+  Phone,
+  Navigation,
+  Star,
+  Lock,
+} from "lucide-react";
 
 type AppView =
   | "portal"
@@ -81,199 +94,395 @@ export default function RoviaApp() {
   };
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col justify-center">
-      {/* 1. PORTAIL D'ACCUEIL OFFICIEL ROVIA (SÉPARATION DES RÔLES) */}
+    <div className="min-h-screen bg-white text-slate-900 flex flex-col">
       {currentView === "portal" && (
-        <div className="min-h-screen bg-gradient-to-br from-slate-900 via-slate-800 to-[#101B2A] flex flex-col justify-between p-6 sm:p-10 text-white">
-          <header className="flex items-center justify-between max-w-4xl mx-auto w-full pt-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-2xl bg-[#247BCE] text-white flex items-center justify-center font-black text-sm shadow-lg shadow-blue-500/30">
-                RO
+        <div className="flex flex-col min-h-screen">
+          {/* =============================================================== */}
+          {/* NAVBAR PROFESSIONNELLE                                          */}
+          {/* =============================================================== */}
+          <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80">
+            <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-[#101B2A] text-white flex items-center justify-center font-black text-xs tracking-wider shadow-sm">
+                  RO
+                </div>
+                <div>
+                  <span className="text-lg font-black tracking-tight text-[#101B2A] block leading-none">
+                    ROVIA
+                  </span>
+                  <span className="text-[10px] font-semibold text-slate-500">
+                    Assistance Routière • Cotonou
+                  </span>
+                </div>
               </div>
-              <div>
-                <h1 className="text-xl font-black tracking-wider leading-none">ROVIA</h1>
-                <span className="text-[11px] text-slate-400 font-medium">Assistance Routière Intelligente</span>
-              </div>
-            </div>
 
-            <div className="flex items-center gap-2">
-              {currentUser ? (
-                <>
-                  <button
-                    onClick={() => openSpace(currentUser.role)}
-                    className="px-4 py-2 bg-[#247BCE] hover:bg-blue-600 active:scale-95 text-white text-xs font-bold rounded-xl transition cursor-pointer"
-                  >
-                    Mon espace ({currentUser.firstName})
-                  </button>
-                  <button
-                    onClick={handleLogout}
-                    title="Se déconnecter"
-                    className="p-2 bg-white/10 hover:bg-rose-500/20 text-slate-300 hover:text-rose-300 rounded-xl transition border border-white/10 cursor-pointer"
-                  >
-                    <LogOut className="w-4 h-4" />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    onClick={() => setCurrentView("role_choice")}
-                    className="px-4 py-2 bg-white/5 hover:bg-white/15 active:scale-95 text-slate-200 text-xs font-bold rounded-xl transition border border-white/10 cursor-pointer"
-                  >
-                    S&apos;inscrire
-                  </button>
-                  <button
-                    onClick={() => {
-                      setLoginRole("CLIENT");
-                      setCurrentView("login");
-                    }}
-                    className="px-4 py-2 bg-[#247BCE] hover:bg-blue-600 active:scale-95 text-white text-xs font-bold rounded-xl transition shadow-md cursor-pointer"
-                  >
-                    Connexion
-                  </button>
-                </>
-              )}
+              <nav className="hidden md:flex items-center gap-7 text-xs font-bold text-slate-600">
+                <a href="#comment-ca-marche" className="hover:text-[#247BCE] transition">
+                  Comment ça marche
+                </a>
+                <a href="#tarifs" className="hover:text-[#247BCE] transition">
+                  Tarifs officiels
+                </a>
+                <a href="#espace-pro" className="hover:text-[#247BCE] transition">
+                  Devenir dépanneur
+                </a>
+              </nav>
+
+              <div className="flex items-center gap-2.5">
+                {currentUser ? (
+                  <>
+                    <button
+                      onClick={() => openSpace(currentUser.role)}
+                      className="px-4 py-2 bg-[#247BCE] hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition cursor-pointer shadow-xs flex items-center gap-1.5"
+                    >
+                      <span>Mon espace ({currentUser.firstName})</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={handleLogout}
+                      title="Se déconnecter"
+                      className="p-2 bg-slate-100 hover:bg-rose-50 text-slate-600 hover:text-rose-600 rounded-xl transition cursor-pointer"
+                    >
+                      <LogOut className="w-4 h-4" />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      onClick={() => {
+                        setLoginRole("CLIENT");
+                        setCurrentView("login");
+                      }}
+                      className="px-4 py-2 text-slate-700 hover:text-[#101B2A] hover:bg-slate-100 text-xs font-bold rounded-xl transition cursor-pointer"
+                    >
+                      Connexion
+                    </button>
+                    <button
+                      onClick={() => setCurrentView("role_choice")}
+                      className="px-4 py-2 bg-[#101B2A] hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition cursor-pointer shadow-xs"
+                    >
+                      Créer un compte
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
           </header>
 
-          <main className="max-w-4xl mx-auto w-full my-auto py-10 space-y-8">
-            <div className="text-center space-y-3">
-              <span className="text-xs font-black uppercase tracking-widest text-[#38BDF8] bg-blue-500/10 px-3 py-1 rounded-full border border-blue-500/20">
-                Plateforme de Dépannage à la Demande
-              </span>
-              <h2 className="text-3xl sm:text-5xl font-black tracking-tight leading-tight">
-                Chaque rôle dispose de son <br />
-                <span className="bg-gradient-to-r from-[#38BDF8] via-[#247BCE] to-[#F28A38] bg-clip-text text-transparent">
-                  espace dédié et indépendant
+          {/* =============================================================== */}
+          {/* HERO SECTION ÉDITORIALE & PRO                                   */}
+          {/* =============================================================== */}
+          <section className="relative overflow-hidden bg-gradient-to-b from-slate-50 via-white to-white pt-12 pb-16 sm:pt-16 sm:pb-24">
+            <div className="max-w-6xl mx-auto px-5 sm:px-8 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+              {/* Colonne gauche : Proposition de valeur */}
+              <div className="lg:col-span-7 space-y-6">
+                <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-blue-50 border border-blue-200/80 text-[#247BCE] text-xs font-bold">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>Service disponible 24h/24 et 7j/7 à Cotonou &amp; environs</span>
+                </div>
+
+                <h1 className="text-3xl sm:text-5xl font-black text-[#101B2A] tracking-tight leading-[1.12]">
+                  En panne sur la route ?{" "}
+                  <span className="text-[#247BCE]">Un mécanicien agréé</span> vous rejoint en quelques minutes.
+                </h1>
+
+                <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
+                  ROVIA vous met instantanément en relation avec les mécaniciens et dépanneurs certifiés les plus proches. Suivez leur arrivée en direct sur la carte avec des frais de diagnostic transparents et{" "}
+                  <strong className="text-slate-900">0 FCFA de frais de déplacement</strong>.
+                </p>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 pt-1">
+                  <button
+                    onClick={() => openSpace("CLIENT")}
+                    className="px-6 py-3.5 bg-[#247BCE] hover:bg-blue-700 text-white text-sm font-black rounded-2xl shadow-lg shadow-blue-500/20 transition flex items-center justify-center gap-2 cursor-pointer active:scale-98"
+                  >
+                    <Navigation className="w-4 h-4" />
+                    <span>
+                      {currentUser?.role === "CLIENT" ? "Accéder à mon espace Client" : "Demander un dépannage"}
+                    </span>
+                    <ArrowRight className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    onClick={() => openSpace("MECHANIC")}
+                    className="px-6 py-3.5 bg-white hover:bg-slate-50 text-[#101B2A] border border-slate-300 text-sm font-bold rounded-2xl transition flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Wrench className="w-4 h-4 text-[#F28A38]" />
+                    <span>Espace Mécanicien Pro</span>
+                  </button>
+                </div>
+
+                {!currentUser && (
+                  <p className="text-xs text-slate-500">
+                    Pas encore inscrit ?{" "}
+                    <button
+                      onClick={() => setCurrentView("client_register")}
+                      className="text-[#247BCE] font-bold hover:underline cursor-pointer"
+                    >
+                      Inscription client gratuite (30 s)
+                    </button>{" "}
+                    •{" "}
+                    <button
+                      onClick={() => setCurrentView("mechanic_register")}
+                      className="text-[#F28A38] font-bold hover:underline cursor-pointer"
+                    >
+                      Rejoindre en tant que mécanicien
+                    </button>
+                  </p>
+                )}
+
+                {/* Chiffres clés de confiance */}
+                <div className="grid grid-cols-3 gap-4 pt-6 border-t border-slate-200/80 max-w-lg">
+                  <div>
+                    <strong className="text-xl sm:text-2xl font-black text-[#101B2A] block">0 FCFA</strong>
+                    <span className="text-[11px] font-medium text-slate-500">Déplacement offert</span>
+                  </div>
+                  <div>
+                    <strong className="text-xl sm:text-2xl font-black text-[#247BCE] block">1 500 F+</strong>
+                    <span className="text-[11px] font-medium text-slate-500">Tarif diagnostic fixe</span>
+                  </div>
+                  <div>
+                    <strong className="text-xl sm:text-2xl font-black text-emerald-600 block">100%</strong>
+                    <span className="text-[11px] font-medium text-slate-500">Pros vérifiés &amp; GPS</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Colonne droite : Aperçu réaliste de la mise en relation */}
+              <div className="lg:col-span-5">
+                <div className="bg-[#101B2A] text-white rounded-[28px] p-6 shadow-2xl border border-slate-800 space-y-5 relative overflow-hidden">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="text-xs font-bold text-slate-200">Radar GPS en direct • Cotonou</span>
+                    </div>
+                    <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                      Actif
+                    </span>
+                  </div>
+
+                  {/* Carte aperçu mécanicien */}
+                  <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-xl bg-[#247BCE] text-white font-black text-sm flex items-center justify-center">
+                          MK
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-black text-white">Mamadou Koné</span>
+                            <ShieldCheck className="w-4 h-4 text-[#38BDF8]" />
+                          </div>
+                          <span className="text-[11px] text-slate-400">Atelier agréé • Diagnostic &amp; Dépannage</span>
+                        </div>
+                      </div>
+                      <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-400">
+                        <Star className="w-3.5 h-3.5 fill-amber-400" />
+                        4.9
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div className="p-2.5 rounded-xl bg-white/5 border border-white/5 flex items-center gap-2">
+                        <MapPin className="w-3.5 h-3.5 text-[#38BDF8]" />
+                        <span>À 1,2 km • Dantokpa</span>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-white/5 border border-white/5 flex items-center gap-2">
+                        <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                        <span>Arrivée ~4 min</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Transparence tarifaire */}
+                  <div className="p-4 rounded-2xl bg-gradient-to-r from-[#247BCE]/20 to-emerald-500/10 border border-blue-400/20 space-y-2">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-slate-300">Diagnostic Voiture (officiel)</span>
+                      <strong className="text-white font-black">3 000 FCFA</strong>
+                    </div>
+                    <div className="flex justify-between text-xs">
+                      <span className="text-slate-300">Frais de déplacement</span>
+                      <strong className="text-emerald-400 font-black">OFFERT (0 F)</strong>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
+                    <span className="flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-[#F28A38]" />
+                      Appel &amp; Messagerie intégrés
+                    </span>
+                    <span>Espèces ou Mobile Money</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* =============================================================== */}
+          {/* COMMENT ÇA MARCHE (3 ÉTAPES CLAIRES)                            */}
+          {/* =============================================================== */}
+          <section id="comment-ca-marche" className="py-16 bg-slate-50 border-y border-slate-200/80">
+            <div className="max-w-6xl mx-auto px-5 sm:px-8 space-y-10">
+              <div className="max-w-2xl space-y-2">
+                <span className="text-[11px] font-black uppercase tracking-widest text-[#247BCE]">
+                  Simple, rapide et sans surprise
                 </span>
-              </h2>
-              <p className="text-sm text-slate-400 max-w-lg mx-auto">
-                Connectez-vous avec votre numéro de téléphone ou créez votre compte pour accéder à votre espace.
-              </p>
-            </div>
-
-            {/* 3 Cartes d'accès séparées par rôle */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* CARTE 1 : ESPACE CLIENT */}
-              <div
-                onClick={() => openSpace("CLIENT")}
-                className="p-6 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-[#247BCE] rounded-3xl transition-all duration-300 cursor-pointer flex flex-col justify-between group shadow-xl hover:-translate-y-1"
-              >
-                <div className="space-y-4">
-                  <div className="w-12 h-12 rounded-2xl bg-blue-500/20 text-[#38BDF8] flex items-center justify-center border border-blue-500/30">
-                    <User className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-blue-400 block mb-1">
-                      Automobiliste &amp; Motard
-                    </span>
-                    <h3 className="text-lg font-black text-white group-hover:text-[#38BDF8] transition">
-                      Espace Client
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                      Carte interactive, détection GPS de la panne, diagnostic transparent garanti et suivi du dépanneur en temps réel.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="pt-6 space-y-2">
-                  <span className="w-full py-3 bg-[#247BCE] group-hover:bg-blue-600 text-white font-black text-xs rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-blue-500/20">
-                    <span>{currentUser?.role === "CLIENT" ? "Ouvrir l'Espace Client" : "Connexion Client"}</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </span>
-                  {currentUser?.role !== "CLIENT" && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCurrentView("client_register");
-                      }}
-                      className="w-full py-1.5 text-[11px] font-bold text-blue-300 hover:text-white transition cursor-pointer"
-                    >
-                      Nouveau client ? Créer un compte
-                    </button>
-                  )}
-                </div>
+                <h2 className="text-2xl sm:text-3xl font-black text-[#101B2A]">
+                  Comment fonctionne ROVIA ?
+                </h2>
+                <p className="text-sm text-slate-600">
+                  Trois étapes suffisent pour recevoir l&apos;assistance d&apos;un professionnel près de votre position.
+                </p>
               </div>
 
-              {/* CARTE 2 : ESPACE MÉCANICIEN PRO */}
-              <div
-                onClick={() => openSpace("MECHANIC")}
-                className="p-6 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-[#F28A38] rounded-3xl transition-all duration-300 cursor-pointer flex flex-col justify-between group shadow-xl hover:-translate-y-1"
-              >
-                <div className="space-y-4">
-                  <div className="w-12 h-12 rounded-2xl bg-orange-500/20 text-[#F28A38] flex items-center justify-center border border-orange-500/30">
-                    <Wrench className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-orange-400 block mb-1">
-                      Dépanneur &amp; Atelier Agréé
-                    </span>
-                    <h3 className="text-lg font-black text-white group-hover:text-[#F28A38] transition">
-                      Espace Mécanicien Pro
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                      Réception des missions en direct, acceptation exclusive, navigation GPS vers le client et encaissement du diagnostic.
-                    </p>
-                  </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-xs space-y-3">
+                  <span className="inline-flex w-9 h-9 rounded-xl bg-blue-50 text-[#247BCE] font-black text-sm items-center justify-center">
+                    01
+                  </span>
+                  <h3 className="text-base font-black text-[#101B2A]">Signalez votre panne</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Précisez votre quartier ou activez le GPS, sélectionnez la catégorie d&apos;engin et indiquez la marque, couleur et immatriculation.
+                  </p>
                 </div>
 
-                <div className="pt-6 space-y-2">
-                  <span className="w-full py-3 bg-[#F28A38] group-hover:bg-[#E07A2A] text-white font-black text-xs rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-orange-500/20">
-                    <span>{currentUser?.role === "MECHANIC" ? "Ouvrir l'Espace Pro" : "Connexion Pro"}</span>
-                    <ArrowRight className="w-4 h-4" />
+                <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-xs space-y-3">
+                  <span className="inline-flex w-9 h-9 rounded-xl bg-orange-50 text-[#F28A38] font-black text-sm items-center justify-center">
+                    02
                   </span>
-                  {currentUser?.role !== "MECHANIC" && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setCurrentView("mechanic_register");
-                      }}
-                      className="w-full py-1.5 text-[11px] font-bold text-orange-300 hover:text-white transition cursor-pointer"
-                    >
-                      Devenir mécanicien agréé
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* CARTE 3 : ESPACE ADMIN */}
-              <div
-                onClick={() => openSpace("ADMIN")}
-                className="p-6 bg-white/5 hover:bg-white/10 border border-white/10 hover:border-indigo-400 rounded-3xl transition-all duration-300 cursor-pointer flex flex-col justify-between group shadow-xl hover:-translate-y-1"
-              >
-                <div className="space-y-4">
-                  <div className="w-12 h-12 rounded-2xl bg-indigo-500/20 text-indigo-400 flex items-center justify-center border border-indigo-500/30">
-                    <Shield className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <span className="text-[10px] font-black uppercase tracking-wider text-indigo-300 block mb-1">
-                      Supervision &amp; Régulation
-                    </span>
-                    <h3 className="text-lg font-black text-white group-hover:text-indigo-400 transition">
-                      Espace Administration
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-2 leading-relaxed">
-                      Validation des pièces justificatives des mécaniciens, supervision des tarifs et suivi des interventions.
-                    </p>
-                  </div>
+                  <h3 className="text-base font-black text-[#101B2A]">Mise en relation immédiate</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Consultez les mécaniciens actifs autour de vous en direct. Dès qu&apos;un dépanneur accepte, suivez son trajet et échangez par appel ou message.
+                  </p>
                 </div>
 
-                <div className="pt-6 space-y-2">
-                  <span className="w-full py-3 bg-indigo-600 group-hover:bg-indigo-700 text-white font-black text-xs rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-indigo-500/20">
-                    <span>{currentUser?.role === "ADMIN" ? "Ouvrir l'Espace Admin" : "Connexion Admin"}</span>
-                    <ArrowRight className="w-4 h-4" />
+                <div className="p-6 bg-white rounded-3xl border border-slate-200 shadow-xs space-y-3">
+                  <span className="inline-flex w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 font-black text-sm items-center justify-center">
+                    03
                   </span>
-                  <span className="block text-center py-1.5 text-[11px] font-medium text-slate-500">
-                    Accès restreint
-                  </span>
+                  <h3 className="text-base font-black text-[#101B2A]">Diagnostic transparent</h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Le mécanicien réalise le diagnostic sur place. Vous ne réglez que le tarif officiel fixe de diagnostic (déplacement 100% offert).
+                  </p>
                 </div>
               </div>
             </div>
-          </main>
+          </section>
 
-          <footer className="text-center text-xs text-slate-500 pt-6 border-t border-white/5 max-w-4xl mx-auto w-full">
-            ROVIA Assistance Automobile • Cotonou, Bénin • Architecture multi-rôles sécurisée
+          {/* =============================================================== */}
+          {/* TARIFS OFFICIELS GARANTIS                                       */}
+          {/* =============================================================== */}
+          <section id="tarifs" className="py-16 bg-white">
+            <div className="max-w-6xl mx-auto px-5 sm:px-8 space-y-8">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div className="space-y-2">
+                  <span className="text-[11px] font-black uppercase tracking-widest text-emerald-600">
+                    Grille tarifaire officielle ROVIA
+                  </span>
+                  <h2 className="text-2xl sm:text-3xl font-black text-[#101B2A]">
+                    Des frais de diagnostic fixes et transparents
+                  </h2>
+                </div>
+                <span className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-black self-start">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>Déplacement du mécanicien offert (0 FCFA)</span>
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                {[
+                  { icon: "🏍️", title: "Moto / Tricycle", fee: "1 500 FCFA", desc: "2 & 3 roues, scooters" },
+                  { icon: "🚗", title: "Voiture / SUV", fee: "3 000 FCFA", desc: "Berlines, citadines, 4x4" },
+                  { icon: "🚛", title: "Camion / Tracteur", fee: "5 000 FCFA", desc: "Poids lourds & agricoles" },
+                  { icon: "🏗️", title: "Engin de chantier", fee: "7 000 FCFA", desc: "Grues, pelleteuses, BTP" },
+                ].map((item) => (
+                  <div
+                    key={item.title}
+                    className="p-5 rounded-3xl border border-slate-200 bg-slate-50/60 hover:border-[#247BCE] transition space-y-2"
+                  >
+                    <span className="text-2xl block">{item.icon}</span>
+                    <h3 className="text-sm font-black text-[#101B2A]">{item.title}</h3>
+                    <p className="text-[11px] text-slate-500">{item.desc}</p>
+                    <div className="pt-2">
+                      <span className="text-lg font-black text-[#247BCE]">{item.fee}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+
+          {/* =============================================================== */}
+          {/* SECTION PARTENAIRES MÉCANICIENS PRO                             */}
+          {/* =============================================================== */}
+          <section id="espace-pro" className="pb-16 pt-4 px-5 sm:px-8">
+            <div className="max-w-6xl mx-auto bg-[#101B2A] text-white rounded-[32px] p-8 sm:p-12 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-8 shadow-xl">
+              <div className="space-y-3 max-w-xl">
+                <span className="text-[11px] font-black uppercase tracking-widest text-[#F28A38]">
+                  Réseau Professionnel ROVIA
+                </span>
+                <h2 className="text-2xl sm:text-3xl font-black leading-tight">
+                  Vous êtes mécanicien ou responsable d&apos;atelier à Cotonou ?
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                  Recevez en temps réel les appels de dépannage dans votre zone via votre téléphone, naviguez vers le client avec votre GPS et développez votre clientèle avec le label{" "}
+                  <strong className="text-white">Mécanicien Agréé ROVIA</strong>.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+                <button
+                  onClick={() => setCurrentView("mechanic_register")}
+                  className="px-6 py-3.5 bg-[#F28A38] hover:bg-[#E07A2A] text-white text-xs font-black rounded-2xl transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                >
+                  <Wrench className="w-4 h-4" />
+                  <span>Devenir partenaire agréé</span>
+                </button>
+                <button
+                  onClick={() => openSpace("MECHANIC")}
+                  className="px-6 py-3.5 bg-white/10 hover:bg-white/20 text-white border border-white/15 text-xs font-bold rounded-2xl transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+                >
+                  <span>Connexion Espace Pro</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </section>
+
+          {/* =============================================================== */}
+          {/* PIED DE PAGE SOBRE                                              */}
+          {/* =============================================================== */}
+          <footer className="mt-auto border-t border-slate-200 bg-slate-50 py-6">
+            <div className="max-w-6xl mx-auto px-5 sm:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+              <div className="flex items-center gap-2">
+                <span className="font-black text-[#101B2A]">ROVIA</span>
+                <span>• Assistance &amp; Diagnostic Automobile • Cotonou, Bénin</span>
+              </div>
+
+              <div className="flex items-center gap-5">
+                <button
+                  onClick={() => openSpace("CLIENT")}
+                  className="hover:text-slate-900 font-semibold transition cursor-pointer flex items-center gap-1"
+                >
+                  <User className="w-3.5 h-3.5" />
+                  <span>Client</span>
+                </button>
+                <button
+                  onClick={() => openSpace("MECHANIC")}
+                  className="hover:text-slate-900 font-semibold transition cursor-pointer flex items-center gap-1"
+                >
+                  <Wrench className="w-3.5 h-3.5" />
+                  <span>Mécanicien</span>
+                </button>
+                <button
+                  onClick={() => openSpace("ADMIN")}
+                  className="hover:text-slate-900 font-semibold transition cursor-pointer flex items-center gap-1 text-slate-400"
+                >
+                  <Lock className="w-3 h-3" />
+                  <span>Administration</span>
+                </button>
+              </div>
+            </div>
           </footer>
         </div>
       )}
@@ -285,7 +494,13 @@ export default function RoviaApp() {
           onBack={() => setCurrentView("portal")}
           onLoginSuccess={handleLoginSuccess}
           onGoToRegister={(preferred) =>
-            setCurrentView(preferred === "MECHANIC" ? "mechanic_register" : preferred === "CLIENT" ? "client_register" : "role_choice")
+            setCurrentView(
+              preferred === "MECHANIC"
+                ? "mechanic_register"
+                : preferred === "CLIENT"
+                ? "client_register"
+                : "role_choice"
+            )
           }
         />
       )}
