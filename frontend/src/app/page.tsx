@@ -248,70 +248,59 @@ export default function RoviaApp() {
                 </div>
               </div>
 
-              {/* Colonne droite : Aperçu réaliste de la mise en relation */}
+              {/* Colonne droite : Photographie réelle d'un mécanicien en relation avec un client */}
               <div className="lg:col-span-5">
-                <div className="bg-[#101B2A] text-white rounded-[28px] p-6 shadow-2xl border border-slate-800 space-y-5 relative overflow-hidden">
-                  <div className="flex items-center justify-between border-b border-white/10 pb-4">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
-                      <span className="text-xs font-bold text-slate-200">Radar GPS en direct • Cotonou</span>
-                    </div>
-                    <span className="text-[10px] font-black uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                      Actif
+                <div className="relative rounded-[28px] overflow-hidden shadow-2xl border border-slate-200 bg-slate-900 aspect-[4/5] max-h-[480px] w-full">
+                  <img
+                    src="/images/mechanic-client.jpg"
+                    alt="Mécanicien agréé ROVIA expliquant le diagnostic à une cliente devant son véhicule"
+                    className="w-full h-full object-cover object-center"
+                  />
+
+                  {/* Dégradé discret en bas pour la lisibilité */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#101B2A]/90 via-[#101B2A]/20 to-transparent pointer-events-none" />
+
+                  {/* Badge supérieur : Intervention vérifiée */}
+                  <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-[#101B2A] text-[11px] font-black shadow-md">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>Intervention en direct • Cotonou</span>
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#101B2A]/85 backdrop-blur-md text-amber-400 text-[11px] font-black shadow-md">
+                      <Star className="w-3.5 h-3.5 fill-amber-400" />
+                      <span>4.9</span>
                     </span>
                   </div>
 
-                  {/* Carte aperçu mécanicien */}
-                  <div className="p-4 rounded-2xl bg-white/5 border border-white/10 space-y-3">
+                  {/* Carte d'information discrète en bas de l'image */}
+                  <div className="absolute bottom-4 left-4 right-4 p-4 rounded-2xl bg-white/95 backdrop-blur-md shadow-xl border border-white/60 space-y-2">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="w-11 h-11 rounded-xl bg-[#247BCE] text-white font-black text-sm flex items-center justify-center">
-                          MK
+                      <div className="flex items-center gap-2">
+                        <div className="w-8 h-8 rounded-xl bg-[#247BCE] text-white flex items-center justify-center">
+                          <ShieldCheck className="w-4 h-4" />
                         </div>
                         <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="text-sm font-black text-white">Mamadou Koné</span>
-                            <ShieldCheck className="w-4 h-4 text-[#38BDF8]" />
-                          </div>
-                          <span className="text-[11px] text-slate-400">Atelier agréé • Diagnostic &amp; Dépannage</span>
+                          <span className="text-xs font-black text-[#101B2A] block leading-tight">
+                            Diagnostic sur place avec le client
+                          </span>
+                          <span className="text-[10px] font-semibold text-slate-500 flex items-center gap-1">
+                            <MapPin className="w-3 h-3 text-[#247BCE]" />
+                            <span>Prise en charge transparente • Appel &amp; Chat</span>
+                          </span>
                         </div>
                       </div>
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-400">
-                        <Star className="w-3.5 h-3.5 fill-amber-400" />
-                        4.9
+                    </div>
+
+                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/80 text-[11px]">
+                      <span className="font-bold text-slate-600 flex items-center gap-1">
+                        <Clock className="w-3.5 h-3.5 text-[#247BCE]" />
+                        <span>Arrivée rapide</span>
+                      </span>
+                      <span className="font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
+                        <Phone className="w-3 h-3" />
+                        <span>Déplacement offert (0 F)</span>
                       </span>
                     </div>
-
-                    <div className="grid grid-cols-2 gap-2 text-[11px]">
-                      <div className="p-2.5 rounded-xl bg-white/5 border border-white/5 flex items-center gap-2">
-                        <MapPin className="w-3.5 h-3.5 text-[#38BDF8]" />
-                        <span>À 1,2 km • Dantokpa</span>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-white/5 border border-white/5 flex items-center gap-2">
-                        <Clock className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Arrivée ~4 min</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Transparence tarifaire */}
-                  <div className="p-4 rounded-2xl bg-gradient-to-r from-[#247BCE]/20 to-emerald-500/10 border border-blue-400/20 space-y-2">
-                    <div className="flex justify-between text-xs">
-                      <span className="text-slate-300">Diagnostic Voiture (officiel)</span>
-                      <strong className="text-white font-black">3 000 FCFA</strong>
-                    </div>
-                    <div className="flex justify-between text-xs">
-                      <span className="text-slate-300">Frais de déplacement</span>
-                      <strong className="text-emerald-400 font-black">OFFERT (0 F)</strong>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center justify-between text-[11px] text-slate-400 pt-1">
-                    <span className="flex items-center gap-1.5">
-                      <Phone className="w-3.5 h-3.5 text-[#F28A38]" />
-                      Appel &amp; Messagerie intégrés
-                    </span>
-                    <span>Espèces ou Mobile Money</span>
                   </div>
                 </div>
               </div>
