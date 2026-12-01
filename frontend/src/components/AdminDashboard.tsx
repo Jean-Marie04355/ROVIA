@@ -33,6 +33,11 @@ import {
   TrendingUp,
   Clock,
   FileSpreadsheet,
+  FolderArchive,
+  Calendar,
+  Lock,
+  Unlock,
+  History,
 } from "lucide-react";
 
 const RoviaRealMap = dynamic(() => import("@/components/RoviaRealMap"), {
@@ -57,6 +62,14 @@ interface AdminDoc {
   comment?: string | null;
 }
 
+interface AdminVerification {
+  id: string;
+  previousStatus: string;
+  newStatus: string;
+  decisionNote?: string | null;
+  createdAt: string;
+}
+
 interface AdminMechanic {
   id: string;
   userId: string;
@@ -74,6 +87,12 @@ interface AdminMechanic {
   documents: AdminDoc[];
   status: "PENDING" | "IN_REVIEW" | "APPROVED" | "REJECTED" | "DOCUMENTS_REQUIRED" | "SUSPENDED";
   rejectionReason?: string | null;
+  suspensionType?: string | null;
+  suspendedUntil?: string | null;
+  suspensionDurationLabel?: string | null;
+  createdAt?: string | null;
+  approvedAt?: string | null;
+  verifications: AdminVerification[];
   ratingAverage: number;
   ratingCount: number;
   interventionsCount: number;
@@ -81,7 +100,15 @@ interface AdminMechanic {
   commissionTotal: number;
 }
 
-type AdminSection = "overview" | "mechanics" | "interventions" | "pricing" | "finance" | "clients";
+type AdminSection =
+  | "overview"
+  | "mechanics"
+  | "info-meca"
+  | "suspensions"
+  | "interventions"
+  | "pricing"
+  | "finance"
+  | "clients";
 
 const DEFAULT_FEES: Record<string, number> = {
   moto: 1500,
@@ -111,6 +138,14 @@ const SECTION_META: Record<AdminSection, { title: string; subtitle: string }> = 
   mechanics: {
     title: "Mécaniciens, Agréments & Documents",
     subtitle: "Consultation, archivage et contrôle pièce par pièce des justificatifs",
+  },
+  "info-meca": {
+    title: "Info-Méca • Dossiers & Archives",
+    subtitle: "Annuaire complet des mécaniciens : fiches détaillées, historique et reconsultation des pièces",
+  },
+  suspensions: {
+    title: "Suspensions & Blocages",
+    subtitle: "Sanctions temporaires (jours/mois), blocages définitifs et déverrouillage anticipé",
   },
   interventions: {
     title: "Interventions & Radar Cotonou",
@@ -188,6 +223,18 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
   const [complaintNoteMap, setComplaintNoteMap] = useState<Record<string, string>>({});
   const [chartMode, setChartMode] = useState<"requests" | "revenue">("requests");
 
+  // Info-Méca (fiches complètes & reconsultation des documents)
+  const [infoSearch, setInfoSearch] = useState("");
+  const [selectedInfoMechId, setSelectedInfoMechId] = useState<string | null>(null);
+
+  // Suspensions & Blocages (temporaires jours/mois ou définitifs)
+  const [suspendTargetId, setSuspendTargetId] = useState<string>("");
+  const [suspendMode, setSuspendMode] = useState<"TEMPORARY" | "PERMANENT">("TEMPORARY");
+  const [suspendDurationValue, setSuspendDurationValue] = useState<number>(7);
+  const [suspendDurationUnit, setSuspendDurationUnit] = useState<"DAYS" | "MONTHS">("DAYS");
+  const [suspendReason, setSuspendReason] = useState<string>("");
+  const [suspensionsSearch, setSuspensionsSearch] = useState<string>("");
+
   const notify = (text: string, type: "success" | "error" = "success") => {
     setNotification({ text, type });
     setTimeout(() => setNotification(null), 4000);
@@ -241,6 +288,12 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
           documents: Array.isArray(m.documents) ? m.documents : [],
           status: m.verificationStatus || "PENDING",
           rejectionReason: m.rejectionReason,
+          suspensionType: m.suspensionType || null,
+          suspendedUntil: m.suspendedUntil || null,
+          suspensionDurationLabel: m.suspensionDurationLabel || null,
+          createdAt: m.createdAt || null,
+          approvedAt: m.approvedAt || null,
+          verifications: Array.isArray(m.verifications) ? m.verifications : [],
           ratingAverage: m.ratingAverage || 5.0,
           ratingCount: m.ratingCount || 0,
           interventionsCount: interventions.length,
@@ -304,27 +357,61 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
     id: string,
     name: string,
     action: "APPROVE" | "REACTIVATE" | "REJECT" | "DOCUMENTS_REQUIRED" | "SUSPEND",
-    reason?: string
+    reason?: string,
+    suspensionOptions?: {
+      suspensionType: "TEMPORARY" | "PERMANENT";
+      durationValue?: number;
+      durationUnit?: "DAYS" | "MONTHS";
+    }
   ) => {
     const res = await callAdminAction({
       mechanicProfileId: id,
       action,
       rejectionReason: reason,
+      ...(suspensionOptions || {}),
     });
     if (res) {
       const label =
         action === "APPROVE"
           ? "approuvé"
           : action === "REACTIVATE"
-          ? "réactivé"
+          ? "débloqué / réactivé"
           : action === "DOCUMENTS_REQUIRED"
           ? "mis en attente de complément"
           : action === "SUSPEND"
-          ? "suspendu"
+          ? suspensionOptions?.suspensionType === "PERMANENT"
+            ? "bloqué définitivement"
+            : "suspendu temporairement"
           : "refusé";
       notify(`Le dossier de ${name} a été ${label}.`);
       setReasonModal(null);
       await loadSnapshot(true);
+      return true;
+    }
+    return false;
+  };
+
+  const handleApplySuspension = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = mechanics.find((m) => m.id === suspendTargetId);
+    if (!target) {
+      notify("Veuillez sélectionner un mécanicien à sanctionner.", "error");
+      return;
+    }
+    const cleanReason =
+      suspendReason.trim() ||
+      (suspendMode === "PERMANENT"
+        ? "Blocage administratif définitif suite à manquement grave."
+        : "Suspension administrative temporaire pour contrôle qualité.");
+
+    const ok = await handleMechanicStatus(target.id, target.name, "SUSPEND", cleanReason, {
+      suspensionType: suspendMode,
+      durationValue: suspendMode === "TEMPORARY" ? Math.max(1, suspendDurationValue) : undefined,
+      durationUnit: suspendMode === "TEMPORARY" ? suspendDurationUnit : undefined,
+    });
+    if (ok) {
+      setSuspendReason("");
+      setSuspendTargetId("");
     }
   };
 
@@ -527,6 +614,35 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
     return fullName.includes(q) || (c.user?.phone || "").toLowerCase().includes(q);
   });
 
+  const suspendedCount = mechanics.filter((m) => m.status === "SUSPENDED").length;
+
+  const infoFilteredMechanics = mechanics.filter((m) => {
+    if (!infoSearch.trim()) return true;
+    const q = infoSearch.toLowerCase();
+    return (
+      m.name.toLowerCase().includes(q) ||
+      m.phone.toLowerCase().includes(q) ||
+      m.businessName.toLowerCase().includes(q) ||
+      m.zone.toLowerCase().includes(q) ||
+      m.specialties.some((s) => s.toLowerCase().includes(q))
+    );
+  });
+
+  const selectedInfoMech =
+    mechanics.find((m) => m.id === selectedInfoMechId) || infoFilteredMechanics[0] || mechanics[0] || null;
+
+  const suspendedMechanics = mechanics.filter((m) => {
+    if (m.status !== "SUSPENDED") return false;
+    if (!suspensionsSearch.trim()) return true;
+    const q = suspensionsSearch.toLowerCase();
+    return (
+      m.name.toLowerCase().includes(q) ||
+      m.phone.toLowerCase().includes(q) ||
+      m.businessName.toLowerCase().includes(q) ||
+      (m.rejectionReason || "").toLowerCase().includes(q)
+    );
+  });
+
   const navItems: Array<{
     key: AdminSection;
     label: string;
@@ -541,6 +657,20 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
       icon: <Wrench className="w-4 h-4" />,
       badge: pendingCount > 0 ? pendingCount : undefined,
       badgeColor: "bg-amber-500 text-slate-950",
+    },
+    {
+      key: "info-meca",
+      label: "Info-Méca",
+      icon: <FolderArchive className="w-4 h-4" />,
+      badge: mechanics.length > 0 ? mechanics.length : undefined,
+      badgeColor: "bg-slate-700 text-slate-200",
+    },
+    {
+      key: "suspensions",
+      label: "Suspensions & Blocages",
+      icon: <Ban className="w-4 h-4" />,
+      badge: suspendedCount > 0 ? suspendedCount : undefined,
+      badgeColor: "bg-rose-500 text-white",
     },
     {
       key: "interventions",
@@ -1141,18 +1271,14 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
 
                           {mech.status === "APPROVED" && (
                             <button
-                              onClick={() =>
-                                setReasonModal({
-                                  id: mech.id,
-                                  name: mech.name,
-                                  action: "SUSPEND",
-                                  reason: "Suspension administrative temporaire pour contrôle qualité.",
-                                })
-                              }
+                              onClick={() => {
+                                setSuspendTargetId(mech.id);
+                                selectSection("suspensions");
+                              }}
                               className="px-3.5 py-2 bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 border border-slate-200 text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
                             >
                               <Ban className="w-3.5 h-3.5" />
-                              <span>Suspendre</span>
+                              <span>Suspendre / Bloquer</span>
                             </button>
                           )}
 
@@ -1162,9 +1288,20 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                               className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
-                              <span>Réactiver / Approuver</span>
+                              <span>{mech.status === "SUSPENDED" ? "Débloquer" : "Réactiver / Approuver"}</span>
                             </button>
                           )}
+
+                          <button
+                            onClick={() => {
+                              setSelectedInfoMechId(mech.id);
+                              selectSection("info-meca");
+                            }}
+                            className="px-3 py-2 bg-white hover:bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <FolderArchive className="w-3.5 h-3.5" />
+                            <span>Info-Méca</span>
+                          </button>
                         </div>
                       </div>
 
@@ -1292,6 +1429,643 @@ export default function AdminDashboard({ onLogout }: AdminDashboardProps) {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* ================================================================= */}
+          {/* SECTION 1B : INFO-MÉCA (ARCHIVES MÉCANICIENS & RECONSULTATION)     */}
+          {/* ================================================================= */}
+          {activeTab === "info-meca" && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Colonne gauche : Annuaire cliquable des mécaniciens */}
+              <div className="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-4 space-y-4 h-fit lg:sticky lg:top-24">
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                      <FolderArchive className="w-4 h-4 text-indigo-600" />
+                      <span>Répertoire Info-Méca ({infoFilteredMechanics.length})</span>
+                    </h2>
+                  </div>
+                  <div className="relative">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={infoSearch}
+                      onChange={(e) => setInfoSearch(e.target.value)}
+                      placeholder="Rechercher nom, atelier, zone..."
+                      className="w-full pl-9 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+                </div>
+
+                {infoFilteredMechanics.length === 0 ? (
+                  <p className="text-xs text-slate-400 py-8 text-center">
+                    Aucun mécanicien ne correspond à cette recherche.
+                  </p>
+                ) : (
+                  <div className="space-y-2 max-h-[600px] overflow-y-auto pr-1">
+                    {infoFilteredMechanics.map((m) => {
+                      const active = selectedInfoMech?.id === m.id;
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onClick={() => setSelectedInfoMechId(m.id)}
+                          className={`w-full text-left p-3.5 rounded-2xl border transition cursor-pointer flex items-start justify-between gap-2 ${
+                            active
+                              ? "bg-[#0F172A] text-white border-[#0F172A] shadow-sm"
+                              : "bg-slate-50 hover:bg-slate-100 text-slate-900 border-slate-200"
+                          }`}
+                        >
+                          <div className="min-w-0 space-y-0.5">
+                            <strong className="text-xs font-black block truncate">{m.name}</strong>
+                            <span className={`text-[11px] block truncate ${active ? "text-slate-300" : "text-slate-500"}`}>
+                              {m.businessName} • {m.phone}
+                            </span>
+                            <span className={`text-[10px] font-bold block ${active ? "text-indigo-300" : "text-slate-400"}`}>
+                              {m.documents.length} doc(s) archivé(s) • {m.zone}
+                            </span>
+                          </div>
+                          <span
+                            className={`text-[9px] font-black px-2 py-0.5 rounded-full flex-shrink-0 ${
+                              m.status === "APPROVED"
+                                ? "bg-emerald-500/20 text-emerald-500"
+                                : m.status === "SUSPENDED" || m.status === "REJECTED"
+                                ? "bg-rose-500/20 text-rose-500"
+                                : "bg-amber-500/20 text-amber-500"
+                            }`}
+                          >
+                            {m.status === "APPROVED"
+                              ? "Agréé"
+                              : m.status === "SUSPENDED"
+                              ? "Suspendu"
+                              : m.status === "REJECTED"
+                              ? "Refusé"
+                              : "Attente"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Colonne droite : Fiche complète & documents archivés du mécanicien cliqué */}
+              <div className="lg:col-span-8 space-y-5">
+                {!selectedInfoMech ? (
+                  <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center space-y-2">
+                    <FolderArchive className="w-10 h-10 text-slate-300 mx-auto" />
+                    <p className="text-sm font-bold text-slate-700">Sélectionnez un mécanicien</p>
+                    <p className="text-xs text-slate-400">
+                      Cliquez sur un mécanicien à gauche pour ouvrir son dossier archivé complet.
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    {/* En-tête identité + actions rapides */}
+                    <div className="bg-white rounded-3xl border border-slate-200 p-6 space-y-5">
+                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                        <div className="flex items-start gap-3.5">
+                          <div className="w-12 h-12 rounded-2xl bg-[#0F172A] text-white font-black text-sm flex items-center justify-center flex-shrink-0">
+                            {selectedInfoMech.name
+                              .split(" ")
+                              .filter(Boolean)
+                              .slice(0, 2)
+                              .map((part) => part[0]?.toUpperCase())
+                              .join("") || "RM"}
+                          </div>
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h2 className="text-base font-black text-slate-900">{selectedInfoMech.name}</h2>
+                              <span
+                                className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full border ${
+                                  selectedInfoMech.status === "APPROVED"
+                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                    : selectedInfoMech.status === "SUSPENDED" || selectedInfoMech.status === "REJECTED"
+                                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                                    : "bg-amber-50 text-amber-800 border-amber-200"
+                                }`}
+                              >
+                                {selectedInfoMech.status}
+                              </span>
+                            </div>
+                            <p className="text-xs font-semibold text-slate-600">
+                              {selectedInfoMech.businessName} • {selectedInfoMech.phone}
+                              {selectedInfoMech.email ? ` • ${selectedInfoMech.email}` : ""}
+                            </p>
+                            <p className="text-[11px] text-slate-400">
+                              Inscrit le{" "}
+                              {selectedInfoMech.createdAt
+                                ? new Date(selectedInfoMech.createdAt).toLocaleDateString("fr-FR", {
+                                    day: "2-digit",
+                                    month: "long",
+                                    year: "numeric",
+                                  })
+                                : "—"}
+                              {selectedInfoMech.approvedAt
+                                ? ` • Agréé le ${new Date(selectedInfoMech.approvedAt).toLocaleDateString("fr-FR")}`
+                                : ""}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2">
+                          {selectedInfoMech.status === "SUSPENDED" ? (
+                            <button
+                              onClick={() => handleMechanicStatus(selectedInfoMech.id, selectedInfoMech.name, "REACTIVATE")}
+                              className="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Unlock className="w-3.5 h-3.5" />
+                              <span>Débloquer ce compte</span>
+                            </button>
+                          ) : (
+                            <button
+                              onClick={() => {
+                                setSuspendTargetId(selectedInfoMech.id);
+                                selectSection("suspensions");
+                              }}
+                              className="px-3.5 py-2 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-xl transition flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Ban className="w-3.5 h-3.5" />
+                              <span>Suspendre / Bloquer</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Indicateurs & informations archivées */}
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
+                        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Expérience</span>
+                          <strong className="text-sm font-black text-slate-900">
+                            {selectedInfoMech.experience} ans
+                          </strong>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Missions</span>
+                          <strong className="text-sm font-black text-slate-900">
+                            {selectedInfoMech.interventionsCount} intervention(s)
+                          </strong>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Note client</span>
+                          <strong className="text-sm font-black text-slate-900">
+                            ★ {selectedInfoMech.ratingAverage.toFixed(1)} ({selectedInfoMech.ratingCount})
+                          </strong>
+                        </div>
+                        <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200">
+                          <span className="text-[10px] font-bold uppercase text-slate-400 block">Diagnostics</span>
+                          <strong className="text-sm font-black text-emerald-700">
+                            {selectedInfoMech.completedPaymentsTotal.toLocaleString("fr-FR")} F
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600 pt-1">
+                        <span className="flex items-center gap-1.5 font-medium">
+                          <MapPin className="w-3.5 h-3.5 text-[#247BCE]" />
+                          Zone : <strong className="text-slate-900">{selectedInfoMech.zone}</strong>
+                        </span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {selectedInfoMech.specialties.map((sp, i) => (
+                            <span
+                              key={i}
+                              className="text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-100 px-2.5 py-0.5 rounded-md"
+                            >
+                              {sp}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Documents enregistrés consultables à tout moment */}
+                    <div className="bg-white rounded-3xl border border-slate-200 p-6 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                            <FileText className="w-4 h-4 text-indigo-600" />
+                            <span>Pièces justificatives enregistrées ({selectedInfoMech.documents.length})</span>
+                          </h3>
+                          <p className="text-[11px] text-slate-500 mt-0.5">
+                            Archives permanentes conservées dans SQLite : reconsultez ou téléchargez à tout moment.
+                          </p>
+                        </div>
+                      </div>
+
+                      {selectedInfoMech.documents.length === 0 ? (
+                        <p className="text-xs text-slate-400 py-4">Aucun document déposé dans ce dossier.</p>
+                      ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {selectedInfoMech.documents.map((doc) => {
+                            const isDocRej = doc.status === "REJECTED";
+                            const isDocVal = doc.status === "VALIDATED";
+                            return (
+                              <div
+                                key={doc.id}
+                                className={`p-4 rounded-2xl border space-y-3 text-xs ${
+                                  isDocRej
+                                    ? "bg-rose-50/60 border-rose-200"
+                                    : isDocVal
+                                    ? "bg-emerald-50/40 border-emerald-200"
+                                    : "bg-slate-50 border-slate-200"
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <span className="text-[10px] font-black uppercase text-slate-400 block">
+                                      {doc.type}
+                                    </span>
+                                    <strong className="text-slate-900 block truncate">{doc.fileName}</strong>
+                                  </div>
+                                  <span
+                                    className={`text-[9px] font-black px-2 py-0.5 rounded-full flex-shrink-0 ${
+                                      isDocRej
+                                        ? "bg-rose-100 text-rose-700"
+                                        : isDocVal
+                                        ? "bg-emerald-100 text-emerald-700"
+                                        : "bg-amber-100 text-amber-800"
+                                    }`}
+                                  >
+                                    {isDocRej ? "Rejeté" : isDocVal ? "Validé ✓" : "En attente"}
+                                  </span>
+                                </div>
+
+                                {doc.comment && (
+                                  <p className="text-[11px] font-semibold text-rose-700 bg-white/80 p-2 rounded-xl border border-rose-100">
+                                    Motif enregistré : {doc.comment}
+                                  </p>
+                                )}
+
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setDocRejectReason(
+                                        doc.comment || "Document illisible ou non conforme. Merci de le remplacer."
+                                      );
+                                      setViewerDoc({
+                                        mechanicId: selectedInfoMech.id,
+                                        mechanicName: selectedInfoMech.name,
+                                        doc,
+                                      });
+                                    }}
+                                    className="flex-1 py-2 px-3 bg-[#0F172A] hover:bg-slate-800 text-white rounded-xl text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer transition"
+                                  >
+                                    <Eye className="w-3.5 h-3.5" />
+                                    <span>Reconsulter</span>
+                                  </button>
+                                  <a
+                                    href={getDocUrl(doc, true)}
+                                    download={doc.fileName}
+                                    className="py-2 px-3 bg-white hover:bg-slate-100 text-slate-700 border border-slate-200 rounded-xl text-[11px] font-bold flex items-center gap-1.5 transition"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>Enregistrer</span>
+                                  </a>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Historique des décisions administratives */}
+                    <div className="bg-white rounded-3xl border border-slate-200 p-6 space-y-3">
+                      <h3 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                        <History className="w-4 h-4 text-slate-500" />
+                        <span>Historique administratif &amp; sanctions ({selectedInfoMech.verifications.length})</span>
+                      </h3>
+                      {selectedInfoMech.verifications.length === 0 ? (
+                        <p className="text-xs text-slate-400">Aucune action enregistrée sur ce dossier pour le moment.</p>
+                      ) : (
+                        <div className="space-y-2">
+                          {selectedInfoMech.verifications.map((ver) => (
+                            <div
+                              key={ver.id}
+                              className="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                            >
+                              <div className="space-y-0.5">
+                                <div className="flex items-center gap-2 font-black text-slate-800">
+                                  <span>{ver.previousStatus}</span>
+                                  <span>→</span>
+                                  <span className="text-indigo-600">{ver.newStatus}</span>
+                                </div>
+                                {ver.decisionNote && (
+                                  <p className="text-[11px] text-slate-600">{ver.decisionNote}</p>
+                                )}
+                              </div>
+                              <span className="text-[10px] font-semibold text-slate-400 flex-shrink-0">
+                                {new Date(ver.createdAt).toLocaleString("fr-FR")}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ================================================================= */}
+          {/* SECTION 1C : SUSPENSIONS & BLOCAGES (DÉLAIS AUTO + MANUEL)        */}
+          {/* ================================================================= */}
+          {activeTab === "suspensions" && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              {/* Formulaire d'application de suspension / blocage */}
+              <div className="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-6 space-y-5 h-fit">
+                <div>
+                  <h2 className="text-xs font-black uppercase tracking-wider text-slate-900 flex items-center gap-2">
+                    <Lock className="w-4 h-4 text-rose-600" />
+                    <span>Appliquer une sanction</span>
+                  </h2>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    Prive immédiatement le mécanicien de son compte, avec motif et type de sanction visibles.
+                  </p>
+                </div>
+
+                <form onSubmit={handleApplySuspension} className="space-y-4">
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1.5">
+                      Mécanicien concerné
+                    </label>
+                    <select
+                      value={suspendTargetId}
+                      onChange={(e) => setSuspendTargetId(e.target.value)}
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:border-indigo-600"
+                    >
+                      <option value="">-- Sélectionner un mécanicien --</option>
+                      {mechanics
+                        .filter((m) => m.status !== "SUSPENDED")
+                        .map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} ({m.businessName} • {m.phone}) [{m.status}]
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1.5">
+                      Type de suspension
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        onClick={() => setSuspendMode("TEMPORARY")}
+                        className={`p-3 rounded-2xl border text-left transition cursor-pointer space-y-1 ${
+                          suspendMode === "TEMPORARY"
+                            ? "bg-amber-50 border-amber-400 ring-1 ring-amber-400"
+                            : "bg-slate-50 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
+                          <Calendar className="w-3.5 h-3.5 text-amber-600" />
+                          <span>Temporaire</span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 leading-snug">
+                          Durée en jours ou mois. Déverrouillage automatique à l&apos;échéance.
+                        </p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setSuspendMode("PERMANENT")}
+                        className={`p-3 rounded-2xl border text-left transition cursor-pointer space-y-1 ${
+                          suspendMode === "PERMANENT"
+                            ? "bg-rose-50 border-rose-400 ring-1 ring-rose-400"
+                            : "bg-slate-50 border-slate-200 hover:bg-slate-100"
+                        }`}
+                      >
+                        <div className="flex items-center gap-1.5 text-xs font-black text-slate-900">
+                          <Ban className="w-3.5 h-3.5 text-rose-600" />
+                          <span>Blocage total</span>
+                        </div>
+                        <p className="text-[10px] text-slate-500 leading-snug">
+                          Permanent jusqu&apos;à décision manuelle de l&apos;administration.
+                        </p>
+                      </button>
+                    </div>
+                  </div>
+
+                  {suspendMode === "TEMPORARY" && (
+                    <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">
+                            Durée
+                          </label>
+                          <input
+                            type="number"
+                            min={1}
+                            max={365}
+                            value={suspendDurationValue}
+                            onChange={(e) => setSuspendDurationValue(Math.max(1, Number(e.target.value) || 1))}
+                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-black text-slate-900"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-[10px] font-black uppercase text-slate-500 block mb-1">
+                            Unité
+                          </label>
+                          <select
+                            value={suspendDurationUnit}
+                            onChange={(e) => setSuspendDurationUnit(e.target.value as "DAYS" | "MONTHS")}
+                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-900"
+                          >
+                            <option value="DAYS">Jours</option>
+                            <option value="MONTHS">Mois</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          { label: "3 jours", val: 3, unit: "DAYS" as const },
+                          { label: "7 jours", val: 7, unit: "DAYS" as const },
+                          { label: "15 jours", val: 15, unit: "DAYS" as const },
+                          { label: "1 mois", val: 1, unit: "MONTHS" as const },
+                          { label: "3 mois", val: 3, unit: "MONTHS" as const },
+                        ].map((preset) => (
+                          <button
+                            key={preset.label}
+                            type="button"
+                            onClick={() => {
+                              setSuspendDurationValue(preset.val);
+                              setSuspendDurationUnit(preset.unit);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 hover:border-indigo-400 text-[10px] font-bold text-slate-700 cursor-pointer"
+                          >
+                            {preset.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      <p className="text-[11px] font-semibold text-indigo-700">
+                        Fin automatique estimée :{" "}
+                        {(() => {
+                          const d = new Date();
+                          if (suspendDurationUnit === "MONTHS") {
+                            d.setMonth(d.getMonth() + Math.max(1, suspendDurationValue));
+                          } else {
+                            d.setDate(d.getDate() + Math.max(1, suspendDurationValue));
+                          }
+                          return d.toLocaleDateString("fr-FR", {
+                            day: "2-digit",
+                            month: "long",
+                            year: "numeric",
+                          });
+                        })()}
+                      </p>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-700 block mb-1.5">
+                      Motif affiché au mécanicien
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={suspendReason}
+                      onChange={(e) => setSuspendReason(e.target.value)}
+                      placeholder={
+                        suspendMode === "PERMANENT"
+                          ? "Ex: Manquements répétés aux engagements tarifaires ROVIA."
+                          : "Ex: Retard répété ou contrôle qualité temporaire du dossier."
+                      }
+                      className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-900 focus:outline-none focus:border-indigo-600"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={!suspendTargetId}
+                    className="w-full py-3 px-4 bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-black rounded-xl transition flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Ban className="w-4 h-4" />
+                    <span>
+                      {suspendMode === "PERMANENT"
+                        ? "Bloquer définitivement ce compte"
+                        : `Suspendre pour ${suspendDurationValue} ${
+                            suspendDurationUnit === "MONTHS"
+                              ? "mois"
+                              : suspendDurationValue > 1
+                              ? "jours"
+                              : "jour"
+                          }`}
+                    </span>
+                  </button>
+                </form>
+              </div>
+
+              {/* Liste des comptes suspendus ou bloqués + déblocage anticipé */}
+              <div className="lg:col-span-7 space-y-4">
+                <div className="bg-white rounded-3xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-xs font-black uppercase tracking-wider text-slate-900">
+                      Comptes suspendus / bloqués ({suspendedMechanics.length})
+                    </h2>
+                    <p className="text-[11px] text-slate-500">
+                      Débloquez manuellement avant le délai ou laissez l&apos;expiration automatique agir.
+                    </p>
+                  </div>
+                  <div className="relative w-full sm:w-56">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={suspensionsSearch}
+                      onChange={(e) => setSuspensionsSearch(e.target.value)}
+                      placeholder="Filtrer par nom..."
+                      className="w-full pl-9 pr-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs"
+                    />
+                  </div>
+                </div>
+
+                {suspendedMechanics.length === 0 ? (
+                  <div className="bg-white rounded-3xl border border-slate-200 p-12 text-center space-y-2">
+                    <CheckCircle2 className="w-10 h-10 text-emerald-500 mx-auto" />
+                    <p className="text-sm font-bold text-slate-800">Aucun compte suspendu ou bloqué</p>
+                    <p className="text-xs text-slate-400">
+                      Les suspensions temporaires expirées se réactivent automatiquement sans intervention.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {suspendedMechanics.map((m) => {
+                      const isPerm = m.suspensionType === "PERMANENT";
+                      const until = m.suspendedUntil ? new Date(m.suspendedUntil) : null;
+                      return (
+                        <div
+                          key={m.id}
+                          className="bg-white rounded-3xl border border-rose-200 p-5 space-y-3 shadow-xs"
+                        >
+                          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <strong className="text-sm font-black text-slate-900">{m.name}</strong>
+                                <span
+                                  className={`text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full ${
+                                    isPerm
+                                      ? "bg-rose-600 text-white"
+                                      : "bg-amber-100 text-amber-800 border border-amber-200"
+                                  }`}
+                                >
+                                  {isPerm
+                                    ? "Blocage total (Définitif)"
+                                    : `Suspension temporaire • ${m.suspensionDurationLabel || "Durée limitée"}`}
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-500">
+                                {m.businessName} • {m.phone} • {m.zone}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-wrap gap-2">
+                              <button
+                                onClick={() => {
+                                  setSelectedInfoMechId(m.id);
+                                  selectSection("info-meca");
+                                }}
+                                className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl cursor-pointer transition"
+                              >
+                                Info-Méca
+                              </button>
+                              <button
+                                onClick={() => handleMechanicStatus(m.id, m.name, "REACTIVATE")}
+                                className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black rounded-xl flex items-center gap-1.5 cursor-pointer transition"
+                              >
+                                <Unlock className="w-3.5 h-3.5" />
+                                <span>{isPerm ? "Lever le blocage" : "Débloquer avant terme"}</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="p-3 rounded-2xl bg-rose-50/60 border border-rose-100 space-y-1.5 text-xs">
+                            <p className="font-semibold text-slate-800">
+                              Motif : {m.rejectionReason || "Décision administrative ROVIA."}
+                            </p>
+                            {!isPerm && until && (
+                              <p className="text-[11px] font-bold text-indigo-700">
+                                Déverrouillage automatique prévu le{" "}
+                                {until.toLocaleString("fr-FR", {
+                                  day: "2-digit",
+                                  month: "long",
+                                  year: "numeric",
+                                  hour: "2-digit",
+                                  minute: "2-digit",
+                                })}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

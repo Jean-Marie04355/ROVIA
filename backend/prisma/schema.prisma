@@ -72,10 +72,13 @@ model MechanicProfile {
   currentLongitude    Float?
   lastLocationUpdate  DateTime?
   
-  // Validation administrative
-  verificationStatus  String             @default("PENDING") // PENDING, IN_REVIEW, APPROVED, REJECTED, DOCUMENTS_REQUIRED, SUSPENDED
-  rejectionReason     String?
-  approvedAt          DateTime?
+  // Validation administrative & Sanctions
+  verificationStatus      String             @default("PENDING") // PENDING, IN_REVIEW, APPROVED, REJECTED, DOCUMENTS_REQUIRED, SUSPENDED
+  rejectionReason         String?
+  approvedAt              DateTime?
+  suspensionType          String?            // "TEMPORARY" | "PERMANENT"
+  suspendedUntil          DateTime?
+  suspensionDurationLabel String?            // Ex: "7 jours", "2 mois", "Blocage total"
 
   // Métriques
   ratingAverage       Float              @default(5.0)

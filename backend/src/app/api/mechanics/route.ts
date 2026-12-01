@@ -1,9 +1,11 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionFromRequest } from "@/lib/auth";
+import { releaseExpiredSuspensions } from "@/lib/suspensions";
 
 export async function GET(request: Request) {
   try {
+    await releaseExpiredSuspensions();
     const { searchParams } = new URL(request.url);
     const approvedOnly = searchParams.get("approved") !== "false";
 

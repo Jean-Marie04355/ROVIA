@@ -43,7 +43,8 @@ import {
   Hourglass,
   FileCheck2,
   Upload,
-  FileText
+  FileText,
+  Ban
 } from "lucide-react";
 import {
   fetchCurrentUser,
@@ -145,6 +146,15 @@ export default function RoviaMechanicHome({
   );
   const [profileRejectionReason, setProfileRejectionReason] = useState<string | null>(
     mechanicProfile?.rejectionReason || null
+  );
+  const [suspensionType, setSuspensionType] = useState<string | null>(
+    mechanicProfile?.suspensionType || null
+  );
+  const [suspendedUntil, setSuspendedUntil] = useState<string | null>(
+    mechanicProfile?.suspendedUntil || null
+  );
+  const [suspensionDurationLabel, setSuspensionDurationLabel] = useState<string | null>(
+    mechanicProfile?.suspensionDurationLabel || null
   );
   const [uploadingDocId, setUploadingDocId] = useState<string | null>(null);
   const [docUploadMessage, setDocUploadMessage] = useState<string | null>(null);
@@ -595,16 +605,21 @@ export default function RoviaMechanicHome({
         setMechanicDocs(user.mechanicProfile.documents);
       }
       setProfileRejectionReason(user.mechanicProfile.rejectionReason || null);
+      setSuspensionType(user.mechanicProfile.suspensionType || null);
+      setSuspendedUntil(user.mechanicProfile.suspendedUntil || null);
+      setSuspensionDurationLabel(user.mechanicProfile.suspensionDurationLabel || null);
       const nextStatus = user.mechanicProfile.verificationStatus as VerificationStatus;
       if (nextStatus) {
         setVerificationStatus(nextStatus);
         if (nextStatus === "APPROVED") {
           setIsOnline(true);
-          setShowWelcomePresentation(true);
+          if (typeof window !== "undefined" && localStorage.getItem(`rovia_mech_welcomed_${mechanicId}`) !== "true") {
+            setShowWelcomePresentation(true);
+          }
         }
       }
     }
-  }, []);
+  }, [mechanicId]);
 
   // Vérifier si la présentation de bienvenue a déjà été vue pour ce mécanicien approuvé
   useEffect(() => {
@@ -616,9 +631,9 @@ export default function RoviaMechanicHome({
     }
   }, [verificationStatus, mechanicId]);
 
-  // Vérification automatique en arrière-plan toutes les 6 secondes tant que le dossier est en attente
+  // Vérification automatique en arrière-plan toutes les 6 secondes tant que le dossier est en attente ou suspendu
   useEffect(() => {
-    if (verificationStatus === "APPROVED" || verificationStatus === "REJECTED" || verificationStatus === "SUSPENDED") {
+    if (verificationStatus === "APPROVED" || verificationStatus === "REJECTED") {
       return;
     }
     const interval = setInterval(async () => {
@@ -628,18 +643,23 @@ export default function RoviaMechanicHome({
           setMechanicDocs(user.mechanicProfile.documents);
         }
         setProfileRejectionReason(user.mechanicProfile.rejectionReason || null);
+        setSuspensionType(user.mechanicProfile.suspensionType || null);
+        setSuspendedUntil(user.mechanicProfile.suspendedUntil || null);
+        setSuspensionDurationLabel(user.mechanicProfile.suspensionDurationLabel || null);
         const nextStatus = user.mechanicProfile.verificationStatus as VerificationStatus | undefined;
         if (nextStatus && nextStatus !== verificationStatus) {
           setVerificationStatus(nextStatus);
           if (nextStatus === "APPROVED") {
             setIsOnline(true);
-            setShowWelcomePresentation(true);
+            if (typeof window !== "undefined" && localStorage.getItem(`rovia_mech_welcomed_${mechanicId}`) !== "true") {
+              setShowWelcomePresentation(true);
+            }
           }
         }
       }
     }, 6000);
     return () => clearInterval(interval);
-  }, [verificationStatus]);
+  }, [verificationStatus, mechanicId]);
 
   const handleReplaceRejectedDoc = async (doc: { id?: string; type: string }, file: File | undefined) => {
     if (!file) return;
@@ -669,7 +689,25 @@ export default function RoviaMechanicHome({
   };
 
   if (verificationStatus !== "APPROVED") {
-    const isRejected = verificationStatus === "REJECTED" || verificationStatus === "SUSPENDED";
+    const isSuspended = verificationStatus === "SUSPENDED";
+    const isRejected = verificationStatus === "REJECTED";
+    const isBlockedAccount = isRejected || isSuspended;
+    const isPermanentBlock = isSuspended && suspensionType === "PERMANENT";
+    const expiryDate = suspendedUntil ? new Date(suspendedUntil) : null;
+    const remainingMs = expiryDate ? expiryDate.getTime() - Date.now() : 0;
+    const remainingDays = remainingMs > 0 ? Math.floor(remainingMs / (1000 * 60 * 60 * 24)) : 0;
+    const remainingHours = remainingMs > 0 ? Math.floor((remainingMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)) : 0;
+    const remainingMins = remainingMs > 0 ? Math.max(1, Math.floor((remainingMs % (1000 * 60 * 60)) / (1000 * 60))) : 0;
+    const remainingLabel = !expiryDate
+      ? null
+      : remainingMs <= 0
+      ? "Délai expiré — déverrouillage en cours..."
+      : remainingDays > 0
+      ? `${remainingDays} jour${remainingDays > 1 ? "s" : ""}${remainingHours > 0 ? ` et ${remainingHours}h` : ""}`
+      : remainingHours > 0
+      ? `${remainingHours}h ${remainingMins}min`
+      : `${remainingMins} minute${remainingMins > 1 ? "s" : ""}`;
+
     const rejectedDocs = mechanicDocs.filter((d) => d.status === "REJECTED");
     const needsDocAction = verificationStatus === "DOCUMENTS_REQUIRED" || rejectedDocs.length > 0;
     const docsCount = mechanicDocs.length || 2;
@@ -702,7 +740,11 @@ export default function RoviaMechanicHome({
         <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
           <div className="max-w-xl w-full bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
             <div className="flex items-start gap-4">
-              {isRejected || needsDocAction ? (
+              {isSuspended ? (
+                <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center flex-shrink-0">
+                  <Ban className="w-6 h-6" />
+                </div>
+              ) : isRejected || needsDocAction ? (
                 <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center flex-shrink-0">
                   <AlertTriangle className="w-6 h-6" />
                 </div>
@@ -715,26 +757,36 @@ export default function RoviaMechanicHome({
               <div className="space-y-1">
                 <span
                   className={`inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md border ${
-                    isRejected || needsDocAction
+                    isBlockedAccount || needsDocAction
                       ? "bg-rose-50 text-rose-700 border-rose-200"
                       : "bg-amber-50 text-amber-800 border-amber-200"
                   }`}
                 >
-                  {isRejected
-                    ? `Statut : ${verificationStatus}`
+                  {isSuspended
+                    ? isPermanentBlock
+                      ? "Blocage total • Définitif"
+                      : `Suspension temporaire${suspensionDurationLabel ? ` • ${suspensionDurationLabel}` : ""}`
+                    : isRejected
+                    ? "Dossier refusé"
                     : needsDocAction
                     ? "Document rejeté • Remplacement requis"
                     : "Vérification en cours"}
                 </span>
                 <h1 className="text-lg font-black text-slate-900">
-                  {isRejected
-                    ? "Dossier refusé ou suspendu"
+                  {isSuspended
+                    ? isPermanentBlock
+                      ? "Votre compte ROVIA Pro est définitivement bloqué"
+                      : "Votre compte ROVIA Pro est temporairement suspendu"
+                    : isRejected
+                    ? "Candidature non retenue"
                     : needsDocAction
                     ? "Pièce justificative à remplacer"
                     : "Validation de votre dossier professionnel"}
                 </h1>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  {isRejected
+                  {isSuspended
+                    ? "Votre accès au tableau de bord, au radar GPS et à la réception des demandes clients est restreint pendant toute la durée de cette mesure."
+                    : isRejected
                     ? profileRejectionReason ||
                       "Votre dossier n'a pas pu être validé. Contactez l'administration ROVIA."
                     : needsDocAction
@@ -744,6 +796,59 @@ export default function RoviaMechanicHome({
               </div>
             </div>
 
+            {isSuspended && (
+              <div className="p-4 rounded-2xl bg-rose-50/70 border border-rose-200 space-y-3 text-xs">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <span className="text-[10px] font-black uppercase tracking-wider text-rose-500 block">
+                      Type de mesure
+                    </span>
+                    <span className="font-bold text-slate-900">
+                      {isPermanentBlock
+                        ? "Blocage total du compte (Définitif)"
+                        : `Suspension temporaire (${suspensionDurationLabel || "Durée limitée"})`}
+                    </span>
+                  </div>
+                  {!isPermanentBlock && expiryDate && (
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-wider text-rose-500 block">
+                        Déblocage automatique prévu
+                      </span>
+                      <span className="font-bold text-slate-900 block">
+                        {expiryDate.toLocaleDateString("fr-FR", {
+                          day: "2-digit",
+                          month: "long",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </span>
+                      {remainingLabel && (
+                        <span className="text-[11px] font-semibold text-rose-700">
+                          Temps restant : {remainingLabel}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                <div className="pt-2 border-t border-rose-200/80">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-rose-500 block">
+                    Motif de la décision
+                  </span>
+                  <p className="font-semibold text-slate-800 mt-0.5">
+                    {profileRejectionReason || "Décision administrative de modération."}
+                  </p>
+                </div>
+
+                <p className="text-[11px] text-slate-600 pt-1">
+                  {isPermanentBlock
+                    ? "Ce blocage est permanent et prive définitivement l'accès aux services ROVIA Pro."
+                    : "À l'expiration du délai ci-dessus, votre compte se déverrouillera automatiquement sans intervention manuelle de l'administrateur."}
+                </p>
+              </div>
+            )}
+
             {docUploadMessage && (
               <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
                 {docUploadMessage}
@@ -751,7 +856,7 @@ export default function RoviaMechanicHome({
             )}
 
             {/* Liste détaillée des documents & remplacement direct si rejeté */}
-            {!isRejected && (
+            {!isBlockedAccount && (
               <div className="border-t border-b border-slate-100 py-4 space-y-3 text-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-slate-600 font-medium flex items-center gap-2">

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getSessionFromRequest, sanitizeUser } from "@/lib/auth";
 import { DEFAULT_DIAGNOSTIC_FEES, getPlatformConfig } from "@/lib/config";
+import { releaseExpiredSuspensions } from "@/lib/suspensions";
 
 export async function GET(request: Request) {
   try {
@@ -10,12 +11,15 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Accès réservé à l'administration." }, { status: 403 });
     }
 
+    await releaseExpiredSuspensions();
+
     const [mechanics, requests, payments, clients, reviews, complaints, config] = await Promise.all([
       prisma.mechanicProfile.findMany({
         include: {
           user: true,
           documents: true,
           reviews: true,
+          verifications: { orderBy: { createdAt: "desc" } },
           interventions: {
             select: {
               id: true,
@@ -136,6 +140,9 @@ export async function POST(request: Request) {
       action,
       mechanicProfileId,
       rejectionReason,
+      suspensionType,
+      durationValue,
+      durationUnit,
       diagnosticFees,
       commissionRate,
       requestId,
@@ -196,14 +203,44 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Mécanicien introuvable." }, { status: 404 });
       }
 
+      let nextSuspensionType: string | null = null;
+      let nextSuspendedUntil: Date | null = null;
+      let nextSuspensionDurationLabel: string | null = null;
+
+      if (action === "SUSPEND") {
+        if (suspensionType === "PERMANENT") {
+          nextSuspensionType = "PERMANENT";
+          nextSuspendedUntil = null;
+          nextSuspensionDurationLabel = "Blocage total (Définitif)";
+        } else {
+          const parsedVal = Math.max(1, Math.min(365, Math.round(Number(durationValue) || 7)));
+          const unit = durationUnit === "MONTHS" ? "MONTHS" : "DAYS";
+          const until = new Date();
+          if (unit === "MONTHS") {
+            until.setMonth(until.getMonth() + parsedVal);
+            nextSuspensionDurationLabel = `${parsedVal} mois`;
+          } else {
+            until.setDate(until.getDate() + parsedVal);
+            nextSuspensionDurationLabel = `${parsedVal} ${parsedVal > 1 ? "jours" : "jour"}`;
+          }
+          nextSuspensionType = "TEMPORARY";
+          nextSuspendedUntil = until;
+        }
+      }
+
+      const resolvedNote =
+        action === "APPROVE" || action === "REACTIVATE"
+          ? null
+          : rejectionReason?.trim() || "Décision administrative.";
+
       const updated = await prisma.mechanicProfile.update({
         where: { id: mechanicProfileId },
         data: {
           verificationStatus: newStatus,
-          rejectionReason:
-            action === "APPROVE" || action === "REACTIVATE"
-              ? null
-              : rejectionReason?.trim() || "Décision administrative.",
+          rejectionReason: resolvedNote,
+          suspensionType: nextSuspensionType,
+          suspendedUntil: nextSuspendedUntil,
+          suspensionDurationLabel: nextSuspensionDurationLabel,
           approvedAt: action === "APPROVE" || action === "REACTIVATE" ? new Date() : existingMech.approvedAt,
           isAvailable: action === "APPROVE" || action === "REACTIVATE" ? existingMech.isAvailable : false,
         },
@@ -212,13 +249,19 @@ export async function POST(request: Request) {
 
       if (adminAccount) {
         try {
+          const verificationNote =
+            action === "SUSPEND"
+              ? `[${nextSuspensionDurationLabel}] ${resolvedNote}`
+              : action === "REACTIVATE"
+              ? "Compte débloqué par l'administration"
+              : resolvedNote;
           await prisma.mechanicVerification.create({
             data: {
               mechanicProfileId: existingMech.id,
               reviewedByAdminId: adminAccount.id,
               previousStatus: existingMech.verificationStatus,
               newStatus,
-              decisionNote: rejectionReason || null,
+              decisionNote: verificationNote,
             },
           });
         } catch {}

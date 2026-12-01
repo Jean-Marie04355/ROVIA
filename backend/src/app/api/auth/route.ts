@@ -13,9 +13,11 @@ import {
   sanitizeUser,
   verifyPassword,
 } from "@/lib/auth";
+import { releaseExpiredSuspensions } from "@/lib/suspensions";
 
 export async function GET(request: Request) {
   try {
+    await releaseExpiredSuspensions();
     const session = getSessionFromRequest(request);
     if (!session) {
       return NextResponse.json({ success: false, authenticated: false, user: null }, { status: 401 });
@@ -271,6 +273,7 @@ export async function POST(request: Request) {
     }
 
     // LOGIN (strict : identifiant téléphone ou email + mot de passe réel)
+    await releaseExpiredSuspensions();
     const rawLogin = (identifier || phone || email || "").trim();
     if (!rawLogin || !password) {
       return NextResponse.json(
