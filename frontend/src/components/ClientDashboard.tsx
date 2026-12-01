@@ -9,7 +9,8 @@ import {
   fetchClientProfile, 
   reverseGeocode, 
   updateInterventionStep,
-  fetchBreakdownRequests
+  fetchBreakdownRequests,
+  fetchNearbyMechanics
 } from "@/lib/api";
 import { 
   Navigation, 
@@ -150,7 +151,10 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   // Selected category and observation
   const [selectedCategory, setSelectedCategory] = useState<string>("voiture");
   const [clientObservation, setClientObservation] = useState<string>("Le véhicule refuse de démarrer");
-  const [vehicle, setVehicle] = useState("Toyota Corolla 2022 (CI-5491-EF)");
+  const [vehicleBrand, setVehicleBrand] = useState<string>("");
+  const [vehicleColor, setVehicleColor] = useState<string>("");
+  const [vehiclePlate, setVehiclePlate] = useState<string>("");
+  const [vehicleError, setVehicleError] = useState<string | null>(null);
   const [pickupAddress, setPickupAddress] = useState("Dantokpa, Cotonou, Bénin");
   const [exactCoords, setExactCoords] = useState<{ lat: number; lng: number }>({ lat: 6.3685, lng: 2.4332 });
   
@@ -172,7 +176,6 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   const [rating, setRating] = useState(5);
   const [selectedTags, setSelectedTags] = useState<string[]>(["Ponctuel & Rapide", "Excellente expertise"]);
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
-  const [showVehicleModal, setShowVehicleModal] = useState(false);
   const [currentRequestId, setCurrentRequestId] = useState<string | null>(null);
   const [currentInterventionId, setCurrentInterventionId] = useState<string | null>(null);
   const [isCommModalOpen, setIsCommModalOpen] = useState(false);
@@ -191,6 +194,8 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
     lng: 2.440,
   });
   const [dispatchNotice, setDispatchNotice] = useState<string | null>(null);
+  const [liveMechanicsRaw, setLiveMechanicsRaw] = useState<any[]>([]);
+  const [focusBoundsPoints, setFocusBoundsPoints] = useState<[[number, number], [number, number]] | null>(null);
 
   // Historique des demandes
   const [pastInterventions, setPastInterventions] = useState<any[]>([]);
@@ -230,7 +235,6 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
           }
           if (data.vehicles && data.vehicles.length > 0) {
             setVehiclesList(data.vehicles);
-            setVehicle(`${data.vehicles[0].brand} ${data.vehicles[0].model} (${data.vehicles[0].plateNumber || ""})`);
           }
           if (data.address) {
             setPickupAddress(data.address);
@@ -247,12 +251,59 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
 
     fetchBreakdownRequests()
       .then((res) => {
-        if (res?.data) {
-          setPastInterventions(res.data);
+        const items = Array.isArray(res) ? res : (res?.data && Array.isArray(res.data) ? res.data : []);
+        if (items.length > 0) {
+          setPastInterventions(items);
         }
       })
       .catch((e) => console.warn("Failed to load breakdown requests:", e));
   }, []);
+
+  // Rafraîchissement en direct des mécaniciens ayant activé leur localisation GPS téléphone
+  useEffect(() => {
+    const loadMechanics = async () => {
+      const mechs = await fetchNearbyMechanics();
+      if (Array.isArray(mechs)) {
+        setLiveMechanicsRaw(mechs);
+      }
+    };
+    loadMechanics();
+    const interval = setInterval(loadMechanics, 4000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Liste calculée et triée des mécaniciens actifs (Aux alentours <= 5 km vs Loin > 5 km)
+  const liveMechanics = liveMechanicsRaw
+    .filter((m) => m.isAvailable && m.currentLatitude != null && m.currentLongitude != null)
+    .map((m) => {
+      const distKm = calculateDistanceKm(
+        exactCoords.lat,
+        exactCoords.lng,
+        Number(m.currentLatitude),
+        Number(m.currentLongitude)
+      );
+      const etaMin = Math.max(2, Math.round(distKm * 2.2));
+      const fullName = m.user
+        ? `${m.user.firstName || ""} ${m.user.lastName || ""}`.trim()
+        : m.businessName || "Mécanicien ROVIA";
+      return {
+        id: m.id,
+        name: fullName,
+        businessName: m.businessName || "Atelier Mobile ROVIA",
+        rating: m.ratingAverage || 4.9,
+        lat: Number(m.currentLatitude),
+        lng: Number(m.currentLongitude),
+        distKm,
+        distance: distKm < 1 ? `${Math.round(distKm * 1000)} m` : `${distKm} km`,
+        eta: `${etaMin} min`,
+        isNearby: distKm <= 5,
+        phone: m.user?.phone || "+22997123456",
+      };
+    })
+    .sort((a, b) => a.distKm - b.distKm);
+
+  const nearbyMechanicsCount = liveMechanics.filter((m) => m.isNearby).length;
+  const farMechanicsCount = liveMechanics.filter((m) => !m.isNearby).length;
 
   // Fermer la liste déroulante de recherche lors d'un clic en dehors
   useEffect(() => {
@@ -265,26 +316,9 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  // Synchronisation intelligente de l'engin sélectionné
+  // Sélection de catégorie d'engin
   const handleSelectCategory = (catKey: string) => {
     setSelectedCategory(catKey);
-    if (catKey === "moto") {
-      const motoVehicle = vehiclesList.find((v) => v.type?.toLowerCase().includes("moto"));
-      if (motoVehicle) {
-        setVehicle(`${motoVehicle.brand} ${motoVehicle.model} (${motoVehicle.plateNumber || ""})`);
-      } else {
-        setVehicle("Moto / Scooter (Sans immatriculation requise)");
-      }
-    } else if (catKey === "camion") {
-      setVehicle("Camion Poids Lourd");
-    } else if (catKey === "voiture") {
-      const carVehicle = vehiclesList.find((v) => !v.type?.toLowerCase().includes("moto"));
-      if (carVehicle) {
-        setVehicle(`${carVehicle.brand} ${carVehicle.model} (${carVehicle.plateNumber || ""})`);
-      } else {
-        setVehicle("Toyota Corolla (CI-5491-EF)");
-      }
-    }
   };
 
   // -------------------------------------------------------------------------
@@ -296,6 +330,15 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
   // Frais de diagnostic selon catégorie d'engin
   const currentCategoryConfig = VEHICLE_CATEGORIES_CONFIG[selectedCategory] || VEHICLE_CATEGORIES_CONFIG.voiture;
   const diagnosticFee = currentCategoryConfig.diagFee;
+
+  // Libellé complet du véhicule construit à partir des détails saisis par le client
+  const vehicle = [
+    vehicleBrand.trim() || currentCategoryConfig.shortName,
+    vehicleColor.trim() ? `Couleur ${vehicleColor.trim()}` : "",
+    vehiclePlate.trim() ? `(${vehiclePlate.trim().toUpperCase()})` : "",
+  ]
+    .filter(Boolean)
+    .join(" • ");
   
   // Total initial = Frais de diagnostic uniquement (ne comprend pas la réparation)
   const initialTotalFee = diagnosticFee;
@@ -384,6 +427,12 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
 
   // Launch Breakdown Request (Enregistrement en base SQLite & Diffusion aux mécaniciens)
   const handleLaunchRequest = async () => {
+    if (!vehicleBrand.trim()) {
+      setVehicleError("Veuillez renseigner la marque du véhicule (ex: Toyota, Yamaha...).");
+      return;
+    }
+    setVehicleError(null);
+
     if (!termsAccepted) {
       alert("Veuillez accepter les conditions tarifaires (frais de diagnostic sur place) avant de confirmer.");
       return;
@@ -418,8 +467,9 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
     const interval = setInterval(async () => {
       try {
         const res = await fetchBreakdownRequests();
-        if (res?.data) {
-          const req = res.data.find((r: any) => r.id === currentRequestId);
+        const items = Array.isArray(res) ? res : (res?.data && Array.isArray(res.data) ? res.data : []);
+        if (items.length > 0) {
+          const req = items.find((r: any) => r.id === currentRequestId);
           if (req) {
             // Un mécanicien vient d'accepter la demande (verrouillée pour lui) !
             if (req.status === "ACCEPTED" && req.intervention) {
@@ -433,8 +483,8 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                 rating: mech?.ratingAverage || 4.9,
                 phone: mechUser?.phone || "+22997123456",
                 avatar: fullName.slice(0, 2).toUpperCase(),
-                lat: req.intervention.mechanicLat || exactCoords.lat + 0.007,
-                lng: req.intervention.mechanicLng || exactCoords.lng + 0.005,
+                lat: mech?.currentLatitude || req.intervention.mechanicLat || exactCoords.lat + 0.007,
+                lng: mech?.currentLongitude || req.intervention.mechanicLng || exactCoords.lng + 0.005,
               });
 
               setCurrentInterventionId(req.intervention.id);
@@ -529,42 +579,28 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
           clientCoords={exactCoords}
           clientAddress={pickupAddress}
           onMapClickLocation={(coords) => handleUpdateLocation(coords.lat, coords.lng)}
-          mechanics={[
-            {
-              id: "mech-live",
-              name: "Mamadou Koné",
-              businessName: "Atelier Mobile Cotonou",
-              rating: 4.9,
-              lat: stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION"
-                ? exactCoords.lat + (stage === "EN_ROUTE" ? 0.007 : 0.0004)
-                : exactCoords.lat + 0.015,
-              lng: stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION"
-                ? exactCoords.lng + (stage === "EN_ROUTE" ? 0.005 : 0.0004)
-                : exactCoords.lng + 0.014,
-              distance: `${distanceKm} km`,
-              eta: `${etaMinutes} min`,
-            },
-            {
-              id: "mech-gaston",
-              name: "Gaston Dossou",
-              businessName: "Garage Moderne Sainte Rita",
-              rating: 4.8,
-              lat: exactCoords.lat - 0.011,
-              lng: exactCoords.lng - 0.008,
-              distance: "3.2 km",
-              eta: "7 min",
-            },
-          ]}
-          selectedMechanic={{
-            id: "mech-assigned",
-            name: assignedMechanic.name,
-            businessName: assignedMechanic.businessName,
-            rating: assignedMechanic.rating,
-            lat: assignedMechanic.lat,
-            lng: assignedMechanic.lng,
-            distance: `${distanceKm} km`,
-            eta: `${etaMinutes} min`,
-          }}
+          mechanics={liveMechanics}
+          focusBoundsPoints={focusBoundsPoints}
+          onSelectMechanic={(mech) =>
+            setFocusBoundsPoints([
+              [exactCoords.lat, exactCoords.lng],
+              [mech.lat, mech.lng],
+            ])
+          }
+          selectedMechanic={
+            stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION"
+              ? {
+                  id: "mech-assigned",
+                  name: assignedMechanic.name,
+                  businessName: assignedMechanic.businessName,
+                  rating: assignedMechanic.rating,
+                  lat: assignedMechanic.lat,
+                  lng: assignedMechanic.lng,
+                  distance: `${distanceKm} km`,
+                  eta: `${etaMinutes} min`,
+                }
+              : null
+          }
           showRoute={stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION"}
           height="100%"
         />
@@ -572,10 +608,14 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
 
       {/* Floating Status Pill over Map (Top Center on Desktop) */}
       <div className="hidden lg:flex absolute top-4 left-[510px] z-20 items-center gap-2.5 bg-white/95 backdrop-blur-md px-4 py-2 rounded-full shadow-lg border border-slate-200/80 text-xs font-bold text-slate-800">
-        <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-        <span className="text-[#101B2A] font-black">ROVIA Radar Cotonou</span>
+        <span className={`w-2.5 h-2.5 rounded-full ${liveMechanics.length > 0 ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
+        <span className="text-[#101B2A] font-black">ROVIA Radar Live</span>
         <span className="text-slate-300">•</span>
-        <span className="text-[#247BCE]">3 mécaniciens agréés disponibles</span>
+        <span className="text-[#247BCE]">
+          {liveMechanics.length === 0
+            ? "Aucun mécanicien avec GPS actif"
+            : `${nearbyMechanicsCount} aux alentours${farMechanicsCount > 0 ? ` • ${farMechanicsCount} plus loin` : ""}`}
+        </span>
         <span className="text-slate-300">•</span>
         <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 font-black">
           Déplacement Offert
@@ -809,6 +849,64 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
               {/* ÉTAPE A : SÉLECTION & RÉCAPITULATIF INITIAL */}
               {stage === "SELECTING" && (
                 <div className="space-y-4">
+                  {/* Radar des mécaniciens en ligne (Aux alentours vs Plus loin) */}
+                  <div className="p-3 bg-slate-50 rounded-2xl border border-slate-200 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-black text-slate-700 uppercase tracking-wider flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full ${liveMechanics.length > 0 ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`} />
+                        Mécaniciens GPS en direct ({liveMechanics.length})
+                      </span>
+                      <span className="text-[10px] font-bold text-slate-500">
+                        {nearbyMechanicsCount} proche{nearbyMechanicsCount > 1 ? "s" : ""} • {farMechanicsCount} loin
+                      </span>
+                    </div>
+
+                    {liveMechanics.length === 0 ? (
+                      <p className="text-[11px] text-slate-500">
+                        Aucun mécanicien n&apos;a activé sa localisation GPS pour le moment.
+                      </p>
+                    ) : (
+                      <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
+                        {liveMechanics.map((m) => (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() =>
+                              setFocusBoundsPoints([
+                                [exactCoords.lat, exactCoords.lng],
+                                [m.lat, m.lng],
+                              ])
+                            }
+                            className="flex-shrink-0 px-2.5 py-1.5 bg-white hover:bg-blue-50/60 border border-slate-200 hover:border-[#247BCE] rounded-xl text-left transition cursor-pointer shadow-2xs"
+                          >
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className={`w-2 h-2 rounded-full ${
+                                  m.isNearby ? "bg-emerald-500" : "bg-amber-500"
+                                }`}
+                              />
+                              <span className="text-[11px] font-black text-slate-900">
+                                {m.name.split(" ")[0]}
+                              </span>
+                              <span
+                                className={`text-[9px] font-black px-1.5 py-0.5 rounded-md ${
+                                  m.isNearby
+                                    ? "bg-emerald-50 text-emerald-700"
+                                    : "bg-amber-50 text-amber-700"
+                                }`}
+                              >
+                                {m.isNearby ? "Aux alentours" : "Loin"}
+                              </span>
+                            </div>
+                            <span className="text-[10px] font-bold text-slate-500 block mt-0.5">
+                              {m.distance} • ~{m.eta}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Catégories d'engins */}
                   <div className="space-y-2">
                     <div className="flex items-center justify-between">
@@ -851,31 +949,86 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                     </div>
                   </div>
 
-                  {/* Véhicule client associé */}
-                  <div 
-                    onClick={() => setShowVehicleModal(true)}
-                    className="flex items-center justify-between p-3 bg-gradient-to-r from-slate-50 to-blue-50/40 hover:from-slate-100 hover:to-blue-100/50 rounded-2xl border border-slate-200 cursor-pointer transition shadow-sm group"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-8 h-8 rounded-xl bg-white text-[#247BCE] flex items-center justify-center shadow-sm border border-slate-200">
-                        <Car className="w-4 h-4" />
+                  {/* Détails du véhicule (Marque, Couleur, Immatriculation) */}
+                  <div className="space-y-2 p-3.5 bg-slate-50/90 rounded-2xl border border-slate-200">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-black text-slate-700 uppercase tracking-wider">
+                        2. Détails de votre {currentCategoryConfig.shortName.toLowerCase()}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-medium">Identification sur place</span>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div>
+                        <label className="text-[10px] font-bold text-slate-600 block mb-1">
+                          Marque &amp; Modèle <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={vehicleBrand}
+                          onChange={(e) => {
+                            setVehicleBrand(e.target.value);
+                            if (vehicleError) setVehicleError(null);
+                          }}
+                          placeholder={
+                            selectedCategory === "moto"
+                              ? "Ex: Yamaha NMAX, Bajaj Boxer, TVS..."
+                              : selectedCategory === "camion"
+                              ? "Ex: Mercedes Actros, Renault Kerax..."
+                              : selectedCategory === "generateur"
+                              ? "Ex: Caterpillar, Perkins, Honda..."
+                              : "Ex: Toyota Corolla, Peugeot 3008..."
+                          }
+                          className={`w-full px-3 py-2 bg-white border rounded-xl text-xs font-semibold text-slate-800 focus:outline-none transition ${
+                            vehicleError
+                              ? "border-rose-400 focus:border-rose-500 ring-2 ring-rose-100"
+                              : "border-slate-200 focus:border-[#247BCE]"
+                          }`}
+                        />
+                        {vehicleError && (
+                          <p className="text-[10px] font-bold text-rose-600 mt-1">{vehicleError}</p>
+                        )}
                       </div>
-                      <div className="min-w-0">
-                        <span className="text-xs font-black text-slate-900 block truncate">{vehicle}</span>
-                        <span className="text-[10px] text-slate-500 font-medium">Engin rattaché au dossier</span>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-600 block mb-1">
+                            Couleur
+                          </label>
+                          <input
+                            type="text"
+                            value={vehicleColor}
+                            onChange={(e) => setVehicleColor(e.target.value)}
+                            placeholder="Ex: Noire, Blanche..."
+                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 focus:outline-none focus:border-[#247BCE] transition"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[10px] font-bold text-slate-600 block mb-1">
+                            N° d&apos;immatriculation
+                          </label>
+                          <input
+                            type="text"
+                            value={vehiclePlate}
+                            onChange={(e) => setVehiclePlate(e.target.value.toUpperCase())}
+                            placeholder={
+                              selectedCategory === "moto" || selectedCategory === "generateur"
+                                ? "Optionnel"
+                                : "Ex: BJ-5491-RB"
+                            }
+                            className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-800 uppercase placeholder:normal-case focus:outline-none focus:border-[#247BCE] transition"
+                          />
+                        </div>
                       </div>
                     </div>
-                    <span className="text-xs font-bold text-[#247BCE] group-hover:underline flex items-center gap-0.5">
-                      <span>Changer</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
-                    </span>
                   </div>
 
                   {/* Constat client */}
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-black text-slate-700 uppercase tracking-wider">
-                        2. Que constatez-vous ?
+                        3. Que constatez-vous ?
                       </span>
                       <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-bold border border-emerald-200">
                         Pas d&apos;expertise requise
@@ -1572,7 +1725,10 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
 
                   <button
                     onClick={() => {
-                      setVehicle(`${v.brand} ${v.model} (${v.plateNumber || ""})`);
+                      setVehicleBrand(`${v.brand} ${v.model}`.trim());
+                      setVehicleColor(v.color || "");
+                      setVehiclePlate(v.plateNumber || "");
+                      setVehicleError(null);
                       if (v.type?.toLowerCase().includes("moto")) setSelectedCategory("moto");
                       else if (v.type?.toLowerCase().includes("camion")) setSelectedCategory("camion");
                       else setSelectedCategory("voiture");
@@ -1720,56 +1876,6 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
         )}
 
       </aside>
-
-      {/* ===================================================================== */}
-      {/* 3. MODAL DE CHOIX DE VÉHICULE ENREGISTRÉ                             */}
-      {/* ===================================================================== */}
-      {showVehicleModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-sm w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-slate-900">Véhicule à dépanner</h3>
-              <button 
-                onClick={() => setShowVehicleModal(false)} 
-                className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              {vehiclesList.map((v, idx) => (
-                <div
-                  key={v.plateNumber || idx}
-                  onClick={() => {
-                    setVehicle(`${v.brand} ${v.model} (${v.plateNumber || ""})`);
-                    if (v.type?.toLowerCase().includes("moto")) setSelectedCategory("moto");
-                    else if (v.type?.toLowerCase().includes("camion")) setSelectedCategory("camion");
-                    else setSelectedCategory("voiture");
-                    setShowVehicleModal(false);
-                  }}
-                  className="p-3 rounded-2xl border border-slate-200 hover:border-[#247BCE] hover:bg-blue-50/50 cursor-pointer transition flex items-center justify-between group"
-                >
-                  <div>
-                    <p className="text-xs font-black text-slate-900">{v.brand} {v.model}</p>
-                    <p className="text-[10px] text-slate-500 font-medium">
-                      {v.plateNumber || "Sans plaque"} • {v.type || "Véhicule"}
-                    </p>
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-[#247BCE] transition" />
-                </div>
-              ))}
-            </div>
-
-            <button
-              onClick={() => setShowVehicleModal(false)}
-              className="w-full py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition cursor-pointer"
-            >
-              Fermer
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* BOUTON FLOTTANT D'ASSISTANCE & COMMUNICATION RAPIDE */}
       {(stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION" || stage === "REPAIRING") && (

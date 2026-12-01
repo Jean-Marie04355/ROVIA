@@ -38,11 +38,13 @@ import {
   Calendar,
   AlertCircle,
   HelpCircle,
-  Bell
+  Bell,
+  LocateFixed
 } from "lucide-react";
 import {
   fetchNearbyMechanics,
   updateMechanicAvailability,
+  updateMechanicLocation,
   fetchBreakdownRequests,
   acceptBreakdownRequest,
   cancelInterventionByMechanic,
@@ -125,11 +127,17 @@ export default function RoviaMechanicHome({
   // Navigation par onglets professionnels (5 onglets complets)
   const [activeTab, setActiveTab] = useState<"dashboard" | "requests" | "active" | "earnings" | "profile">("dashboard");
 
-  // Coordonnées GPS du mécanicien à Cotonou
-  const [mechanicCoords] = useState<{ lat: number; lng: number }>({
-    lat: 6.3750,
-    lng: 2.4200,
+  // Identité et coordonnées GPS du téléphone du mécanicien
+  const [mechanicId, setMechanicId] = useState<string>("cmwc0uafi0006qeld1dqhzvmt");
+  const [mechanicCoords, setMechanicCoords] = useState<{ lat: number; lng: number }>({
+    lat: 6.3712,
+    lng: 2.4265,
   });
+  const [gpsStatus, setGpsStatus] = useState<"INITIALIZING" | "ACTIVE" | "DENIED" | "UNAVAILABLE">("INITIALIZING");
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [lastGpsSync, setLastGpsSync] = useState<string | null>(null);
+  const lastSyncTimeRef = useRef<number>(0);
+  const watchIdRef = useRef<number | null>(null);
 
   // Disponibilité & Service en ligne
   const [isOnline, setIsOnline] = useState<boolean>(true);
@@ -193,6 +201,133 @@ export default function RoviaMechanicHome({
       osc.stop(audioCtx.currentTime + 0.45);
     } catch (e) {}
   }, [soundEnabled]);
+
+  // ---------------------------------------------------------------------------
+  // 0. LOCALISATION GPS EN DIRECT DU TÉLÉPHONE DU MÉCANICIEN & SYNCHRO SQLITE
+  // ---------------------------------------------------------------------------
+  useEffect(() => {
+    fetchNearbyMechanics().then((mechs) => {
+      if (Array.isArray(mechs) && mechs.length > 0) {
+        const target =
+          mechs.find((m: any) =>
+            `${m.user?.firstName || ""} ${m.user?.lastName || ""}`
+              .toLowerCase()
+              .includes(mechanicName.toLowerCase().split(" ")[0])
+          ) || mechs[0];
+        if (target) {
+          setMechanicId(target.id);
+          if (target.currentLatitude && target.currentLongitude) {
+            setMechanicCoords({ lat: target.currentLatitude, lng: target.currentLongitude });
+          }
+        }
+      }
+    });
+  }, [mechanicName]);
+
+  const pushPositionToServer = useCallback(
+    async (lat: number, lng: number, accuracy?: number, available: boolean = true, force: boolean = false) => {
+      setMechanicCoords({ lat, lng });
+      if (accuracy !== undefined) setGpsAccuracy(Math.round(accuracy));
+      setGpsStatus("ACTIVE");
+
+      const now = Date.now();
+      if (!force && now - lastSyncTimeRef.current < 4000) return;
+      lastSyncTimeRef.current = now;
+
+      await updateMechanicLocation(mechanicId, { lat, lng }, available);
+      setLastGpsSync(
+        new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })
+      );
+    },
+    [mechanicId]
+  );
+
+  const activatePhoneGps = useCallback(() => {
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      setGpsStatus("UNAVAILABLE");
+      return;
+    }
+
+    setGpsStatus("INITIALIZING");
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setIsOnline(true);
+        pushPositionToServer(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, true, true);
+      },
+      (err) => {
+        if (err.code === 1) {
+          setGpsStatus("DENIED");
+          setIsOnline(false);
+          updateMechanicAvailability(mechanicId, false);
+        } else {
+          setGpsStatus("UNAVAILABLE");
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+    );
+  }, [mechanicId, pushPositionToServer]);
+
+  // Suivi continu GPS du téléphone tant que le mécanicien est en ligne
+  useEffect(() => {
+    if (!isOnline) {
+      if (watchIdRef.current !== null && typeof navigator !== "undefined" && "geolocation" in navigator) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+      return;
+    }
+
+    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+      setGpsStatus("UNAVAILABLE");
+      return;
+    }
+
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        pushPositionToServer(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, true, true);
+      },
+      (err) => {
+        if (err.code === 1) {
+          setGpsStatus("DENIED");
+          setIsOnline(false);
+          updateMechanicAvailability(mechanicId, false);
+        } else {
+          setGpsStatus("UNAVAILABLE");
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 5000 }
+    );
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        pushPositionToServer(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, true, false);
+      },
+      (err) => {
+        if (err.code === 1) {
+          setGpsStatus("DENIED");
+          setIsOnline(false);
+          updateMechanicAvailability(mechanicId, false);
+        }
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 }
+    );
+
+    return () => {
+      if (watchIdRef.current !== null && typeof navigator !== "undefined" && "geolocation" in navigator) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+        watchIdRef.current = null;
+      }
+    };
+  }, [isOnline, mechanicId, pushPositionToServer]);
+
+  const handleToggleOnline = () => {
+    if (isOnline) {
+      setIsOnline(false);
+      updateMechanicAvailability(mechanicId, false);
+    } else {
+      activatePhoneGps();
+    }
+  };
 
   // ---------------------------------------------------------------------------
   // 1. CHARGEMENT EN DIRECT DES DEMANDES EN ATTENTE DEPUIS SQLITE
@@ -309,7 +444,7 @@ export default function RoviaMechanicHome({
   // ---------------------------------------------------------------------------
   const handleAcceptMission = async (req: IncomingRequest) => {
     try {
-      const res = await acceptBreakdownRequest(req.id, "mech-kone");
+      const res = await acceptBreakdownRequest(req.id, mechanicId);
       const interventionId = res?.data?.id || `int-${Date.now().toString().slice(-6)}`;
 
       setActiveIntervention({
@@ -596,51 +731,94 @@ export default function RoviaMechanicHome({
       </header>
 
       {/* ===================================================================== */}
-      {/* BANNIÈRE DE STATUT DE DISPONIBILITÉ (EN LIGNE / HORS LIGNE)           */}
+      {/* BANNIÈRE DE STATUT DE DISPONIBILITÉ & GPS TÉLÉPHONE EN DIRECT        */}
       {/* ===================================================================== */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-4 w-full">
         <div className={`p-4 rounded-3xl border transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs ${
-          isOnline 
+          gpsStatus === "DENIED"
+            ? "bg-rose-50/90 border-rose-300 text-rose-950"
+            : isOnline 
             ? "bg-emerald-50/70 border-emerald-200 text-emerald-950" 
             : "bg-slate-100 border-slate-300 text-slate-700"
         }`}>
           <div className="flex items-center gap-3">
             <div className={`w-10 h-10 rounded-2xl flex items-center justify-center font-bold text-lg shadow-sm ${
-              isOnline ? "bg-emerald-500 text-white" : "bg-slate-400 text-white"
+              gpsStatus === "DENIED"
+                ? "bg-rose-500 text-white"
+                : isOnline
+                ? "bg-emerald-500 text-white"
+                : "bg-slate-400 text-white"
             }`}>
-              <Radio className={`w-5 h-5 ${isOnline ? "animate-pulse" : ""}`} />
+              <Radio className={`w-5 h-5 ${isOnline && gpsStatus === "ACTIVE" ? "animate-pulse" : ""}`} />
             </div>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-xs font-black uppercase tracking-wider">
-                  {isOnline ? "Statut : EN LIGNE (DISPONIBLE)" : "Statut : HORS LIGNE (EN PAUSE)"}
+                  {gpsStatus === "DENIED"
+                    ? "GPS Téléphone désactivé"
+                    : isOnline
+                    ? "Statut : EN LIGNE (DISPONIBLE)"
+                    : "Statut : HORS LIGNE (EN PAUSE)"}
                 </span>
-                <span className={`text-[10px] font-bold px-2 py-0.2 rounded-full border ${
-                  isOnline 
-                    ? "bg-emerald-200/80 text-emerald-800 border-emerald-300" 
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                  gpsStatus === "ACTIVE" && isOnline
+                    ? "bg-emerald-200/80 text-emerald-800 border-emerald-300"
+                    : gpsStatus === "DENIED"
+                    ? "bg-rose-200/80 text-rose-800 border-rose-300"
+                    : gpsStatus === "INITIALIZING"
+                    ? "bg-blue-100 text-blue-700 border-blue-200"
                     : "bg-slate-200 text-slate-600 border-slate-300"
                 }`}>
-                  {isOnline ? "Prêt à intervenir" : "Non visible"}
+                  {gpsStatus === "ACTIVE" && isOnline
+                    ? `📍 GPS Actif${gpsAccuracy ? ` (±${gpsAccuracy}m)` : ""}${lastGpsSync ? ` • ${lastGpsSync}` : ""}`
+                    : gpsStatus === "DENIED"
+                    ? "⚠️ Localisation requise"
+                    : gpsStatus === "INITIALIZING" && isOnline
+                    ? "⏳ Recherche GPS téléphone..."
+                    : "Non visible"}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">
-                {isOnline 
-                  ? "Vous apparaissez sur la carte radar des clients à Cotonou et recevez les alertes de pannes en direct."
-                  : "Vous ne recevez aucune alerte d'intervention. Passez en ligne pour être sollicité."}
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                {gpsStatus === "DENIED"
+                  ? "Activez la localisation GPS sur votre téléphone/navigateur pour apparaître en ligne auprès des clients aux alentours."
+                  : isOnline
+                  ? "Votre position GPS téléphone est diffusée en direct : les clients voient si vous êtes aux alentours ou plus loin."
+                  : "Vous ne diffusez plus votre position et ne recevez aucune alerte. Passez en ligne pour activer le partage GPS."}
               </p>
             </div>
           </div>
 
-          <button
-            onClick={() => setIsOnline(!isOnline)}
-            className={`px-5 py-2.5 rounded-2xl text-xs font-black transition cursor-pointer shadow-sm active:scale-95 ${
-              isOnline
-                ? "bg-[#101B2A] text-white hover:bg-slate-800"
-                : "bg-emerald-600 text-white hover:bg-emerald-500"
-            }`}
-          >
-            {isOnline ? "Passer hors ligne" : "Passer en ligne maintenant"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {gpsStatus !== "ACTIVE" && (
+              <button
+                onClick={activatePhoneGps}
+                className="px-4 py-2.5 rounded-2xl text-xs font-black bg-[#247BCE] hover:bg-blue-700 text-white transition cursor-pointer shadow-sm flex items-center gap-1.5 active:scale-95"
+              >
+                <LocateFixed className="w-3.5 h-3.5" />
+                <span>Activer mon GPS</span>
+              </button>
+            )}
+            {gpsStatus === "ACTIVE" && isOnline && (
+              <button
+                onClick={activatePhoneGps}
+                title="Forcer l'actualisation GPS de votre téléphone"
+                className="px-3 py-2.5 rounded-2xl text-xs font-bold bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 transition cursor-pointer flex items-center gap-1.5"
+              >
+                <LocateFixed className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Actualiser GPS</span>
+              </button>
+            )}
+            <button
+              onClick={handleToggleOnline}
+              className={`px-5 py-2.5 rounded-2xl text-xs font-black transition cursor-pointer shadow-sm active:scale-95 ${
+                isOnline
+                  ? "bg-[#101B2A] text-white hover:bg-slate-800"
+                  : "bg-emerald-600 text-white hover:bg-emerald-500"
+              }`}
+            >
+              {isOnline ? "Passer hors ligne" : "Passer en ligne maintenant"}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -831,8 +1009,8 @@ export default function RoviaMechanicHome({
 
               <div className="h-[520px] rounded-3xl overflow-hidden border-2 border-slate-200 shadow-xs relative bg-white">
                 <RoviaRealMap
-                  clientCoords={mechanicCoords}
-                  clientAddress="Votre position d'atelier mobile"
+                  clientCoords={{ ...mechanicCoords, accuracy: gpsAccuracy || 25 }}
+                  clientAddress="Votre position GPS en direct"
                   mechanics={requestsList.map((r) => ({
                     id: r.id,
                     name: r.clientName,

@@ -16,6 +16,7 @@ interface MechanicPin {
   eta: string;
   specialty?: string;
   phone?: string;
+  isNearby?: boolean;
 }
 
 interface RoviaRealMapProps {
@@ -23,6 +24,7 @@ interface RoviaRealMapProps {
   clientAddress?: string;
   mechanics?: MechanicPin[];
   selectedMechanic?: MechanicPin | null;
+  focusBoundsPoints?: [[number, number], [number, number]] | null;
   onSelectMechanic?: (mechanic: MechanicPin) => void;
   onMapClickLocation?: (coords: { lat: number; lng: number }) => void;
   height?: string;
@@ -35,6 +37,7 @@ export default function RoviaRealMap({
   clientAddress = "Votre position",
   mechanics = [],
   selectedMechanic,
+  focusBoundsPoints,
   onSelectMechanic,
   onMapClickLocation,
   height = "100%",
@@ -226,15 +229,18 @@ export default function RoviaRealMap({
       if (!mech.lat || !mech.lng) return;
 
       const isSelected = selectedMechanic?.id === mech.id;
+      const proximityColor = mech.isNearby === false ? "#D97706" : "#059669";
+      const proximityDot = mech.isNearby === false ? "#F59E0B" : "#10B981";
 
       const mechIcon = L.divIcon({
         className: "rovia-mech-pin",
         html: `
           <div style="display: flex; flex-direction: column; align-items: center; cursor: pointer; transition: transform 0.2s ease;">
             <div style="background: #FFFFFF; color: #0F172A; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; box-shadow: 0 4px 12px rgba(0,0,0,0.18); border: 1px solid #E2E8F0; white-space: nowrap; display: flex; align-items: center; gap: 4px; margin-bottom: 2px;">
+              <span style="display: inline-block; width: 7px; height: 7px; background: ${proximityDot}; border-radius: 50%;"></span>
               <span style="color: #F59E0B;">★ ${mech.rating || 4.9}</span>
               <span>• ${mech.name.split(" ")[0]}</span>
-              <span style="color: #247BCE; font-weight: 700;">(${mech.distance})</span>
+              <span style="color: ${proximityColor}; font-weight: 800;">(${mech.distance})</span>
             </div>
             <div style="width: 38px; height: 38px; border-radius: 14px; background: ${
               isSelected ? "#247BCE" : "#101B2A"
@@ -245,8 +251,8 @@ export default function RoviaRealMap({
             </div>
           </div>
         `,
-        iconSize: [140, 56],
-        iconAnchor: [70, 48],
+        iconSize: [160, 56],
+        iconAnchor: [80, 48],
       });
 
       const marker = L.marker([mech.lat, mech.lng], { icon: mechIcon }).addTo(map);
@@ -289,6 +295,16 @@ export default function RoviaRealMap({
       map.fitBounds(bounds, { padding: [120, 120] });
     }
   }, [selectedMechanic, clientCoords, showRoute]);
+
+  // 6. Focus Bounds when client clicks on a nearby/far mechanic pill
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !focusBoundsPoints) return;
+    try {
+      const bounds = L.latLngBounds(focusBoundsPoints);
+      map.fitBounds(bounds, { padding: [90, 90], maxZoom: 15, animate: true });
+    } catch {}
+  }, [focusBoundsPoints]);
 
   const handleRecenter = () => {
     const map = mapInstanceRef.current;

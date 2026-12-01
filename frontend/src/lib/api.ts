@@ -23,17 +23,50 @@ export async function fetchNearbyMechanics() {
   }
 }
 
-export async function updateMechanicAvailability(mechanicId: string, isAvailable: boolean) {
+export async function updateMechanicAvailability(
+  mechanicId: string,
+  isAvailable: boolean,
+  coords?: { lat: number; lng: number }
+) {
+  try {
+    const base = getApiBase();
+    const payload: Record<string, unknown> = { mechanicId, isAvailable };
+    if (coords) {
+      payload.currentLatitude = coords.lat;
+      payload.currentLongitude = coords.lng;
+    }
+    const res = await fetch(`${base}/api/mechanics`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return await res.json();
+  } catch (error) {
+    console.warn("updateMechanicAvailability error:", error);
+    return null;
+  }
+}
+
+export async function updateMechanicLocation(
+  mechanicId: string,
+  coords: { lat: number; lng: number },
+  isAvailable?: boolean
+) {
   try {
     const base = getApiBase();
     const res = await fetch(`${base}/api/mechanics`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ mechanicId, isAvailable }),
+      body: JSON.stringify({
+        mechanicId,
+        currentLatitude: coords.lat,
+        currentLongitude: coords.lng,
+        ...(isAvailable !== undefined ? { isAvailable } : {}),
+      }),
     });
     return await res.json();
   } catch (error) {
-    console.warn("updateMechanicAvailability error:", error);
+    console.warn("updateMechanicLocation error:", error);
     return null;
   }
 }

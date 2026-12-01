@@ -35,9 +35,15 @@ export async function POST(request: Request) {
     const { requestId, mechanicId, diagnosticFee = 3000, travelFee = 0 } = body;
 
     // Get mechanic or default to first approved
-    let mechanic = await prisma.mechanicProfile.findFirst({
-      where: mechanicId ? { id: mechanicId } : { verificationStatus: "APPROVED" },
-    });
+    let mechanic = mechanicId
+      ? await prisma.mechanicProfile.findUnique({ where: { id: mechanicId } })
+      : null;
+
+    if (!mechanic) {
+      mechanic = await prisma.mechanicProfile.findFirst({
+        where: { verificationStatus: "APPROVED" },
+      });
+    }
 
     if (!mechanic) {
       return NextResponse.json({ error: "Mécanicien introuvable." }, { status: 404 });

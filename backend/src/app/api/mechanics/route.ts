@@ -30,9 +30,15 @@ export async function PATCH(request: Request) {
     const body = await request.json();
     const { mechanicId, isAvailable, currentLatitude, currentLongitude } = body;
 
-    const mechanic = await prisma.mechanicProfile.findFirst({
-      where: mechanicId ? { id: mechanicId } : undefined,
-    });
+    let mechanic = mechanicId
+      ? await prisma.mechanicProfile.findUnique({ where: { id: mechanicId } })
+      : null;
+
+    if (!mechanic) {
+      mechanic = await prisma.mechanicProfile.findFirst({
+        where: { verificationStatus: "APPROVED" },
+      });
+    }
 
     if (!mechanic) {
       return NextResponse.json({ error: "Mécanicien non trouvé." }, { status: 404 });
@@ -42,8 +48,8 @@ export async function PATCH(request: Request) {
       where: { id: mechanic.id },
       data: {
         isAvailable: isAvailable !== undefined ? isAvailable : mechanic.isAvailable,
-        currentLatitude: currentLatitude !== undefined ? currentLatitude : mechanic.currentLatitude,
-        currentLongitude: currentLongitude !== undefined ? currentLongitude : mechanic.currentLongitude,
+        currentLatitude: currentLatitude !== undefined ? Number(currentLatitude) : mechanic.currentLatitude,
+        currentLongitude: currentLongitude !== undefined ? Number(currentLongitude) : mechanic.currentLongitude,
         lastLocationUpdate: new Date(),
       },
       include: { user: true },
