@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getSessionFromRequest } from "@/lib/auth";
 
 export async function GET() {
   try {
@@ -34,10 +35,16 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { requestId, mechanicId, diagnosticFee = 3000, travelFee = 0 } = body;
 
-    // Get mechanic or default to first approved
-    let mechanic = mechanicId
-      ? await prisma.mechanicProfile.findUnique({ where: { id: mechanicId } })
+    const session = getSessionFromRequest(request);
+
+    // Get authenticated mechanic, or requested mechanicId, or default to first approved
+    let mechanic = session?.role === "MECHANIC"
+      ? await prisma.mechanicProfile.findFirst({ where: { userId: session.userId } })
       : null;
+
+    if (!mechanic && mechanicId) {
+      mechanic = await prisma.mechanicProfile.findUnique({ where: { id: mechanicId } });
+    }
 
     if (!mechanic) {
       mechanic = await prisma.mechanicProfile.findFirst({

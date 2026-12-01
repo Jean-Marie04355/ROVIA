@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getSessionFromRequest } from "@/lib/auth";
 
 export async function GET(request: Request) {
   try {
@@ -27,12 +28,17 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const session = getSessionFromRequest(request);
     const body = await request.json();
     const { mechanicId, isAvailable, currentLatitude, currentLongitude } = body;
 
-    let mechanic = mechanicId
-      ? await prisma.mechanicProfile.findUnique({ where: { id: mechanicId } })
+    let mechanic = session?.role === "MECHANIC"
+      ? await prisma.mechanicProfile.findFirst({ where: { userId: session.userId } })
       : null;
+
+    if (!mechanic && mechanicId) {
+      mechanic = await prisma.mechanicProfile.findUnique({ where: { id: mechanicId } });
+    }
 
     if (!mechanic) {
       mechanic = await prisma.mechanicProfile.findFirst({
@@ -44,10 +50,18 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Mécanicien non trouvé." }, { status: 404 });
     }
 
+    // Seuls les mécaniciens approuvés peuvent apparaître en ligne
+    const nextAvailability =
+      mechanic.verificationStatus !== "APPROVED"
+        ? false
+        : isAvailable !== undefined
+        ? isAvailable
+        : mechanic.isAvailable;
+
     const updated = await prisma.mechanicProfile.update({
       where: { id: mechanic.id },
       data: {
-        isAvailable: isAvailable !== undefined ? isAvailable : mechanic.isAvailable,
+        isAvailable: nextAvailability,
         currentLatitude: currentLatitude !== undefined ? Number(currentLatitude) : mechanic.currentLatitude,
         currentLongitude: currentLongitude !== undefined ? Number(currentLongitude) : mechanic.currentLongitude,
         lastLocationUpdate: new Date(),

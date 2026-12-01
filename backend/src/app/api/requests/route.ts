@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getSessionFromRequest } from "@/lib/auth";
 
 export async function GET(request: Request) {
   try {
@@ -41,10 +42,17 @@ export async function POST(request: Request) {
     const body = await request.json();
     const { breakdownType, description, latitude, longitude, addressText, vehicleName } = body;
 
-    // Retrieve or default to Jean-Marie client profile
-    let clientProfile = await prisma.clientProfile.findFirst({
-      include: { user: true, vehicles: true },
-    });
+    const session = getSessionFromRequest(request);
+
+    // Retrieve authenticated client profile, or default to first client
+    let clientProfile = session?.role === "CLIENT"
+      ? await prisma.clientProfile.findFirst({
+          where: { userId: session.userId },
+          include: { user: true, vehicles: true },
+        })
+      : await prisma.clientProfile.findFirst({
+          include: { user: true, vehicles: true },
+        });
 
     if (!clientProfile) {
       const newUser = await prisma.user.create({
@@ -61,7 +69,11 @@ export async function POST(request: Request) {
             },
           },
         },
-        include: { clientProfile: true },
+        include: {
+          clientProfile: {
+            include: { user: true, vehicles: true },
+          },
+        },
       });
       clientProfile = newUser.clientProfile;
     }

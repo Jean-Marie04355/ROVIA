@@ -4,13 +4,15 @@ import { useState, useEffect, useRef } from "react";
 import dynamic from "next/dynamic";
 import RoviaCommunicationModal from "./RoviaCommunicationModal";
 import { 
+  AuthenticatedUser,
   createBreakdownRequest, 
   submitReview, 
   fetchClientProfile, 
   reverseGeocode, 
   updateInterventionStep,
   fetchBreakdownRequests,
-  fetchNearbyMechanics
+  fetchNearbyMechanics,
+  updateClientProfileData
 } from "@/lib/api";
 import { 
   Navigation, 
@@ -63,6 +65,7 @@ const RoviaRealMap = dynamic(() => import("@/components/RoviaRealMap"), {
 
 interface ClientDashboardProps {
   clientName: string;
+  currentUser?: AuthenticatedUser;
   onLogout: () => void;
 }
 
@@ -124,21 +127,21 @@ export function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lo
 // Tarif kilométrique officiel configurable (100 FCFA / km)
 const DEFAULT_TRAVEL_RATE_PER_KM = 100;
 
-export default function ClientDashboard({ clientName, onLogout }: ClientDashboardProps) {
+export default function ClientDashboard({ clientName, currentUser, onLogout }: ClientDashboardProps) {
   // Navigation interne du panneau latéral
   const [activeTab, setActiveTab] = useState<"request" | "history" | "garage" | "profile">("request");
 
   // Données du profil client utilisateur
   const [userProfile, setUserProfile] = useState({
-    firstName: "Jean-Marie",
-    lastName: "Kouassi",
-    phone: "+229 97 12 34 56",
-    email: "jean.marie@rovia.bj",
+    firstName: currentUser?.firstName || clientName || "Client",
+    lastName: currentUser?.lastName || "",
+    phone: currentUser?.phone || "+229 97 12 34 56",
+    email: currentUser?.email || "",
     memberSince: "Novembre 2026",
     status: "Client Vérifié ✓",
-    defaultAddress: "Dantokpa / Haie Vive, Cotonou, Bénin",
-    emergencyContactName: "Marie-Ange Kouassi (Épouse)",
-    emergencyContactPhone: "+229 96 00 11 22",
+    defaultAddress: currentUser?.clientProfile?.address || "Dantokpa, Cotonou, Bénin",
+    emergencyContactName: "",
+    emergencyContactPhone: "",
   });
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [profileSaveNotification, setProfileSaveNotification] = useState<string | null>(null);
@@ -1831,7 +1834,13 @@ export default function ClientDashboard({ clientName, onLogout }: ClientDashboar
                   </div>
 
                   <button
-                    onClick={() => {
+                    onClick={async () => {
+                      await updateClientProfileData({
+                        firstName: userProfile.firstName,
+                        lastName: userProfile.lastName,
+                        phone: userProfile.phone,
+                        email: userProfile.email,
+                      });
                       setIsEditingProfile(false);
                       setProfileSaveNotification("Vos coordonnées ont été enregistrées !");
                       setTimeout(() => setProfileSaveNotification(null), 3000);

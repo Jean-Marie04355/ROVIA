@@ -1,40 +1,68 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getSessionFromRequest } from "@/lib/auth";
 
 export async function GET(request: Request) {
   try {
+    const session = getSessionFromRequest(request);
     const { searchParams } = new URL(request.url);
-    const phone = searchParams.get("phone") || "+2250748921100";
+    const phoneParam = searchParams.get("phone");
 
-    const client = await prisma.clientProfile.findFirst({
-      where: {
-        user: { phone },
-      },
-      include: {
-        user: true,
-        vehicles: { orderBy: { createdAt: "desc" } },
-        requests: {
+    const client = session?.role === "CLIENT"
+      ? await prisma.clientProfile.findFirst({
+          where: { userId: session.userId },
           include: {
-            vehicle: true,
-            intervention: {
+            user: true,
+            vehicles: { orderBy: { createdAt: "desc" } },
+            requests: {
+              include: {
+                vehicle: true,
+                intervention: {
+                  include: {
+                    mechanic: { include: { user: true } },
+                    quotation: true,
+                    payment: true,
+                    review: true,
+                  },
+                },
+              },
+              orderBy: { createdAt: "desc" },
+            },
+            reviews: {
               include: {
                 mechanic: { include: { user: true } },
-                quotation: true,
-                payment: true,
-                review: true,
               },
+              orderBy: { createdAt: "desc" },
             },
           },
-          orderBy: { createdAt: "desc" },
-        },
-        reviews: {
+        })
+      : await prisma.clientProfile.findFirst({
+          where: phoneParam ? { user: { phone: phoneParam } } : undefined,
           include: {
-            mechanic: { include: { user: true } },
+            user: true,
+            vehicles: { orderBy: { createdAt: "desc" } },
+            requests: {
+              include: {
+                vehicle: true,
+                intervention: {
+                  include: {
+                    mechanic: { include: { user: true } },
+                    quotation: true,
+                    payment: true,
+                    review: true,
+                  },
+                },
+              },
+              orderBy: { createdAt: "desc" },
+            },
+            reviews: {
+              include: {
+                mechanic: { include: { user: true } },
+              },
+              orderBy: { createdAt: "desc" },
+            },
           },
-          orderBy: { createdAt: "desc" },
-        },
-      },
-    });
+        });
 
     if (!client) {
       return NextResponse.json({ error: "Profil client introuvable." }, { status: 404 });
@@ -51,12 +79,15 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const session = getSessionFromRequest(request);
     const body = await request.json();
-    const { clientId, address, phone } = body;
+    const { clientId, address, phone, firstName, lastName, email } = body;
 
-    const client = await prisma.clientProfile.findFirst({
-      where: clientId ? { id: clientId } : { user: { phone: phone || "+2250748921100" } },
-    });
+    const client = session?.role === "CLIENT"
+      ? await prisma.clientProfile.findFirst({ where: { userId: session.userId } })
+      : await prisma.clientProfile.findFirst({
+          where: clientId ? { id: clientId } : { user: { phone: phone || "+2250748921100" } },
+        });
 
     if (!client) {
       return NextResponse.json({ error: "Client introuvable." }, { status: 404 });
@@ -66,6 +97,17 @@ export async function PATCH(request: Request) {
       where: { id: client.id },
       data: {
         address: address || client.address,
+        user:
+          firstName || lastName || phone || email !== undefined
+            ? {
+                update: {
+                  ...(firstName ? { firstName } : {}),
+                  ...(lastName ? { lastName } : {}),
+                  ...(phone ? { phone } : {}),
+                  ...(email !== undefined ? { email: email || null } : {}),
+                },
+              }
+            : undefined,
       },
       include: { user: true, vehicles: true },
     });

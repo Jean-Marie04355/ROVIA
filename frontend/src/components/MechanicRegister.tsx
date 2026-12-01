@@ -1,11 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { Wrench, Phone, Mail, Lock, FileText, ArrowLeft, Upload, CheckCircle2, ChevronRight, ShieldAlert, Award, MapPin } from "lucide-react";
+import { Wrench, Phone, Mail, Lock, FileText, ArrowLeft, Upload, CheckCircle2, ChevronRight, ShieldAlert, Award, MapPin, RefreshCw, AlertCircle } from "lucide-react";
+import { AuthenticatedUser, registerMechanic } from "@/lib/api";
 
 interface MechanicRegisterProps {
   onBack: () => void;
-  onSuccess: (mechanicData: any) => void;
+  onSuccess: (user: AuthenticatedUser) => void;
   onGoToLogin: () => void;
 }
 
@@ -15,12 +16,13 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [businessName, setBusinessName] = useState("");
+  const [countryCode, setCountryCode] = useState("+229");
   const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [experienceYears, setExperienceYears] = useState("5");
-  const [interventionZone, setInterventionZone] = useState("Abidjan (Cocody, Plateau, Marcory)");
-  
+  const [interventionZone, setInterventionZone] = useState("Cotonou (Dantokpa, Akpakpa, Haie Vive)");
+
   const availableSpecialties = [
     "Moteur thermique",
     "Véhicules hybrides & électriques",
@@ -38,11 +40,12 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
     "Diagnostic valise & OBD",
   ]);
 
-  const [idCardFile, setIdCardFile] = useState<string | null>("cni_scan_certifie.pdf");
-  const [proLicenseFile, setProLicenseFile] = useState<string | null>("attestation_qualification.pdf");
-  const [photoFile, setPhotoFile] = useState<string | null>("photo_identite_pro.jpg");
+  const [idCardFile, setIdCardFile] = useState<string | null>(null);
+  const [proLicenseFile, setProLicenseFile] = useState<string | null>(null);
+  const [photoFile, setPhotoFile] = useState<string | null>(null);
 
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const toggleSpecialty = (item: string) => {
     if (selectedSpecialties.includes(item)) {
@@ -56,8 +59,14 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
     e.preventDefault();
     setErrorMessage(null);
 
-    if (!firstName || !lastName || !phone || !email || !password) {
-      setErrorMessage("Veuillez renseigner tous les champs obligatoires (*).");
+    const cleanPhone = phone.replace(/[\s().-]/g, "");
+    if (!firstName.trim() || !lastName.trim() || !cleanPhone || !password) {
+      setErrorMessage("Prénom, nom, numéro de téléphone et mot de passe sont obligatoires (*).");
+      return;
+    }
+
+    if (password.length < 6) {
+      setErrorMessage("Le mot de passe doit contenir au moins 6 caractères.");
       return;
     }
 
@@ -69,65 +78,80 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
     setStep(2);
   };
 
-  const handleFinalSubmit = (e: React.FormEvent) => {
+  const handleFinalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
     if (!idCardFile || !proLicenseFile) {
-      setErrorMessage("La pièce d'identité et le justificatif professionnel sont obligatoires.");
+      setErrorMessage("La pièce d'identité (CIP/CNI) et le justificatif professionnel sont obligatoires.");
       return;
     }
 
-    onSuccess({
-      firstName,
-      lastName,
-      businessName,
-      phone,
-      email,
+    const cleanDigits = phone.replace(/[\s().-]/g, "");
+    const fullPhone = cleanDigits.startsWith("+") ? cleanDigits : `${countryCode}${cleanDigits}`;
+
+    setIsSubmitting(true);
+    const res = await registerMechanic({
+      firstName: firstName.trim(),
+      lastName: lastName.trim(),
+      businessName: businessName.trim() || undefined,
+      phone: fullPhone,
+      email: email.trim() || undefined,
+      password,
       experienceYears: parseInt(experienceYears, 10),
-      interventionZone,
+      interventionZone: interventionZone.trim() || "Cotonou, Bénin",
       specialties: selectedSpecialties,
       documents: [
         { type: "ID_CARD", fileName: idCardFile, status: "PENDING" },
         { type: "BUSINESS_LICENSE", fileName: proLicenseFile, status: "PENDING" },
-        { type: "PHOTO", fileName: photoFile, status: "PENDING" },
+        ...(photoFile ? [{ type: "PHOTO", fileName: photoFile, status: "PENDING" }] : []),
       ],
-      verificationStatus: "PENDING",
     });
+    setIsSubmitting(false);
+
+    if (!res.success || !res.user) {
+      setErrorMessage(res.error || "Impossible de soumettre votre dossier.");
+      return;
+    }
+
+    onSuccess(res.user);
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-6 max-w-lg mx-auto">
+    <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-6 max-w-lg mx-auto w-full">
       {/* Top Header */}
       <div>
         <button
           onClick={step === 2 ? () => setStep(1) : onBack}
-          className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900 font-bold transition mb-4"
+          className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900 font-bold transition mb-4 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>{step === 2 ? "Retour aux informations" : "Changer de profil"}</span>
+          <span>{step === 2 ? "Retour aux informations" : "Retour"}</span>
         </button>
 
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-slate-900 text-white flex items-center justify-center shadow-md">
-              <Wrench className="w-6 h-6 text-rose-500" />
+              <Wrench className="w-6 h-6 text-[#F28A38]" />
             </div>
             <div>
               <h1 className="text-xl font-black text-slate-900">Compte Mécanicien Pro</h1>
-              <p className="text-xs text-slate-500 font-medium">Étape {step}/2 : {step === 1 ? "Profil & Spécialités" : "Justificatifs obligatoires"}</p>
+              <p className="text-xs text-slate-500 font-medium">
+                Étape {step}/2 : {step === 1 ? "Profil & Spécialités" : "Justificatifs obligatoires"}
+              </p>
             </div>
           </div>
 
-          <span className="text-xs font-bold px-2.5 py-1 bg-slate-900 text-white rounded-full">
+          <span className="text-xs font-bold px-2.5 py-1 bg-[#F28A38] text-white rounded-full">
             Pro
           </span>
         </div>
       </div>
 
       {errorMessage && (
-        <div className="my-3 p-3 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 text-xs font-semibold">
-          {errorMessage}
+        <div className="my-3 p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 text-xs font-bold flex items-start gap-2">
+          <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+          <span>{errorMessage}</span>
         </div>
       )}
 
@@ -172,34 +196,47 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Téléphone *</label>
-              <div className="relative">
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">Numéro de téléphone *</label>
+            <div className="flex gap-2">
+              <select
+                value={countryCode}
+                onChange={(e) => setCountryCode(e.target.value)}
+                className="px-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 font-bold focus:outline-none focus:border-slate-900 shadow-sm"
+              >
+                <option value="+229">🇧🇯 +229</option>
+                <option value="+228">🇹🇬 +228</option>
+                <option value="+225">🇨🇮 +225</option>
+                <option value="+226">🇧🇫 +226</option>
+                <option value="+221">🇸🇳 +221</option>
+              </select>
+              <div className="relative flex-1">
                 <input
                   type="tel"
                   required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+225 07 12 34 56 78"
-                  className="w-full pl-10 pr-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-900 shadow-sm"
+                  placeholder="97 12 34 56"
+                  className="w-full pl-10 pr-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-900 shadow-sm font-medium"
                 />
                 <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">Email pro *</label>
-              <div className="relative">
-                <input
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="contact@atelier.com"
-                  className="w-full pl-10 pr-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-900 shadow-sm"
-                />
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
-              </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Adresse e-mail <span className="text-slate-400 font-normal">(facultative)</span>
+            </label>
+            <div className="relative">
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="Ex: atelier@email.com (si vous en avez une)"
+                className="w-full pl-10 pr-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-900 shadow-sm"
+              />
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
             </div>
           </div>
 
@@ -225,7 +262,7 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
                   required
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder="Min. 6 caractères"
                   className="w-full pl-10 pr-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-900 shadow-sm"
                 />
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
@@ -240,7 +277,7 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
                 type="text"
                 value={interventionZone}
                 onChange={(e) => setInterventionZone(e.target.value)}
-                placeholder="Ex: Abidjan (Cocody, Plateau, Marcory...)"
+                placeholder="Ex: Cotonou (Dantokpa, Akpakpa, Haie Vive...)"
                 className="w-full pl-10 pr-3 py-3 bg-white border border-slate-200 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-slate-900 shadow-sm"
               />
               <MapPin className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
@@ -259,7 +296,7 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
                     key={spec}
                     type="button"
                     onClick={() => toggleSpecialty(spec)}
-                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition ${
+                    className={`px-3 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
                       isSelected
                         ? "bg-slate-900 text-white shadow-sm"
                         : "bg-white text-slate-600 border border-slate-200 hover:border-slate-300"
@@ -274,7 +311,7 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
 
           <button
             type="submit"
-            className="w-full mt-4 py-4 bg-slate-900 hover:bg-slate-800 text-white font-black text-sm rounded-2xl shadow-yango-elevated transition flex items-center justify-center gap-2"
+            className="w-full mt-4 py-4 bg-slate-900 hover:bg-slate-800 text-white font-black text-sm rounded-2xl shadow-lg transition flex items-center justify-center gap-2 cursor-pointer"
           >
             <span>Passer aux documents justificatifs</span>
             <ChevronRight className="w-4 h-4" />
@@ -286,27 +323,27 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
           <div className="p-4 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-3">
             <ShieldAlert className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5" />
             <p className="text-xs text-amber-800 leading-relaxed font-medium">
-              <strong>Validation préalable obligatoire :</strong> Aucun mécanicien ne peut exercer sur ROVIA sans l&apos;approbation de ses documents par l&apos;administrateur.
+              <strong>Validation préalable obligatoire :</strong> Votre compte sera créé immédiatement, puis validé par l&apos;administrateur ROVIA avant votre mise en ligne sur le radar client.
             </p>
           </div>
 
           <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-rose-600" />
-                <span className="text-xs font-bold text-slate-900">1. Pièce d&apos;identité officielle (CNI / Passeport) *</span>
+                <FileText className="w-4 h-4 text-[#F28A38]" />
+                <span className="text-xs font-bold text-slate-900">1. Pièce d&apos;identité (CIP / CNI / Passeport) *</span>
               </div>
               <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-bold">
                 Requis
               </span>
             </div>
-            <label className="cursor-pointer flex items-center justify-center gap-2 p-3 border border-dashed border-slate-300 hover:border-slate-900 rounded-xl text-xs text-slate-700 bg-slate-50 transition">
+            <label className="cursor-pointer flex items-center justify-center gap-2 p-3 border border-dashed border-slate-300 hover:border-slate-900 rounded-xl text-xs text-slate-700 bg-slate-50 transition font-semibold">
               <Upload className="w-4 h-4 text-slate-500" />
-              <span>{idCardFile || "Téléverser la pièce d'identité"}</span>
+              <span>{idCardFile || "Sélectionner votre pièce d'identité (photo ou PDF)"}</span>
               <input
                 type="file"
                 className="hidden"
-                onChange={(e) => setIdCardFile(e.target.files?.[0]?.name || "cni_document.pdf")}
+                onChange={(e) => setIdCardFile(e.target.files?.[0]?.name || null)}
               />
             </label>
           </div>
@@ -314,20 +351,20 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
           <div className="p-4 bg-white border border-slate-200 rounded-2xl shadow-sm">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
-                <Award className="w-4 h-4 text-blue-600" />
-                <span className="text-xs font-bold text-slate-900">2. Justificatif d&apos;activité ou diplôme mécanique *</span>
+                <Award className="w-4 h-4 text-[#247BCE]" />
+                <span className="text-xs font-bold text-slate-900">2. Justificatif d&apos;activité ou diplôme *</span>
               </div>
               <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-bold">
                 Requis
               </span>
             </div>
-            <label className="cursor-pointer flex items-center justify-center gap-2 p-3 border border-dashed border-slate-300 hover:border-slate-900 rounded-xl text-xs text-slate-700 bg-slate-50 transition">
+            <label className="cursor-pointer flex items-center justify-center gap-2 p-3 border border-dashed border-slate-300 hover:border-slate-900 rounded-xl text-xs text-slate-700 bg-slate-50 transition font-semibold">
               <Upload className="w-4 h-4 text-slate-500" />
-              <span>{proLicenseFile || "Téléverser attestation / diplôme"}</span>
+              <span>{proLicenseFile || "Sélectionner attestation, diplôme ou registre"}</span>
               <input
                 type="file"
                 className="hidden"
-                onChange={(e) => setProLicenseFile(e.target.files?.[0]?.name || "certificat_qualification.pdf")}
+                onChange={(e) => setProLicenseFile(e.target.files?.[0]?.name || null)}
               />
             </label>
           </div>
@@ -336,29 +373,30 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
                 <Upload className="w-4 h-4 text-slate-700" />
-                <span className="text-xs font-bold text-slate-900">3. Photo professionnelle du mécanicien *</span>
+                <span className="text-xs font-bold text-slate-900">3. Photo du mécanicien ou de l&apos;atelier</span>
               </div>
               <span className="text-[10px] text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full font-semibold">
-                Profil
+                Facultatif
               </span>
             </div>
-            <label className="cursor-pointer flex items-center justify-center gap-2 p-3 border border-dashed border-slate-300 hover:border-slate-900 rounded-xl text-xs text-slate-700 bg-slate-50 transition">
+            <label className="cursor-pointer flex items-center justify-center gap-2 p-3 border border-dashed border-slate-300 hover:border-slate-900 rounded-xl text-xs text-slate-700 bg-slate-50 transition font-semibold">
               <Upload className="w-4 h-4 text-slate-500" />
-              <span>{photoFile || "Téléverser photo professionnelle"}</span>
+              <span>{photoFile || "Sélectionner une photo"}</span>
               <input
                 type="file"
                 className="hidden"
-                onChange={(e) => setPhotoFile(e.target.files?.[0]?.name || "photo_mecanicien.jpg")}
+                onChange={(e) => setPhotoFile(e.target.files?.[0]?.name || null)}
               />
             </label>
           </div>
 
           <button
             type="submit"
-            className="w-full mt-4 py-4 bg-slate-900 hover:bg-slate-800 text-white font-black text-sm rounded-2xl shadow-yango-elevated transition flex items-center justify-center gap-2"
+            disabled={isSubmitting}
+            className="w-full mt-4 py-4 bg-[#F28A38] hover:bg-[#E07A2A] text-white font-black text-sm rounded-2xl shadow-lg transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
           >
-            <CheckCircle2 className="w-4 h-4" />
-            <span>Soumettre mon dossier à l&apos;administrateur</span>
+            {isSubmitting ? <RefreshCw className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+            <span>{isSubmitting ? "Envoi du dossier..." : "Soumettre mon dossier à l'administrateur"}</span>
           </button>
         </form>
       )}
@@ -367,7 +405,7 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
       <div className="text-center pb-4 pt-4 border-t border-slate-200">
         <p className="text-xs text-slate-500 font-medium">
           Vous avez déjà un compte ?{" "}
-          <button onClick={onGoToLogin} className="text-rose-600 font-bold hover:underline">
+          <button onClick={onGoToLogin} className="text-[#247BCE] font-black hover:underline cursor-pointer">
             Se connecter
           </button>
         </p>

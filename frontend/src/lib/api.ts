@@ -300,3 +300,155 @@ export async function sendInterventionMessage(
   }
 }
 
+// ===========================================================================
+// AUTHENTIFICATION STRICTE & SESSION COOKIE
+// ===========================================================================
+export interface AuthenticatedUser {
+  id: string;
+  role: "CLIENT" | "MECHANIC" | "ADMIN";
+  phone: string;
+  email?: string | null;
+  firstName: string;
+  lastName: string;
+  clientProfile?: any;
+  mechanicProfile?: any;
+  adminAccount?: any;
+}
+
+export async function fetchCurrentUser(): Promise<AuthenticatedUser | null> {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/auth`, {
+      cache: "no-store",
+      credentials: "include",
+    });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return json.authenticated ? json.user : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function loginUser(params: {
+  identifier: string;
+  password: string;
+  role?: "CLIENT" | "MECHANIC" | "ADMIN";
+}): Promise<{ success: boolean; user?: AuthenticatedUser; error?: string }> {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        action: "LOGIN",
+        identifier: params.identifier,
+        password: params.password,
+        role: params.role,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      return { success: false, error: json.error || "Échec de la connexion." };
+    }
+    return { success: true, user: json.user };
+  } catch {
+    return { success: false, error: "Serveur injoignable. Réessayez." };
+  }
+}
+
+export async function registerClient(params: {
+  firstName: string;
+  lastName: string;
+  phone: string;
+  email?: string;
+  password: string;
+}): Promise<{ success: boolean; user?: AuthenticatedUser; error?: string }> {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        action: "REGISTER_CLIENT",
+        ...params,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      return { success: false, error: json.error || "Impossible de créer le compte." };
+    }
+    return { success: true, user: json.user };
+  } catch {
+    return { success: false, error: "Serveur injoignable. Réessayez." };
+  }
+}
+
+export async function registerMechanic(params: {
+  firstName: string;
+  lastName: string;
+  businessName?: string;
+  phone: string;
+  email?: string;
+  password: string;
+  experienceYears?: number;
+  interventionZone?: string;
+  specialties?: string[];
+  documents?: Array<{ type: string; fileName: string; status?: string }>;
+}): Promise<{ success: boolean; user?: AuthenticatedUser; error?: string; message?: string }> {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({
+        action: "REGISTER_MECHANIC",
+        ...params,
+      }),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) {
+      return { success: false, error: json.error || "Impossible de soumettre le dossier." };
+    }
+    return { success: true, user: json.user, message: json.message };
+  } catch {
+    return { success: false, error: "Serveur injoignable. Réessayez." };
+  }
+}
+
+export async function logoutUser(): Promise<void> {
+  try {
+    const base = getApiBase();
+    await fetch(`${base}/api/auth`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify({ action: "LOGOUT" }),
+    });
+  } catch {}
+}
+
+export async function updateClientProfileData(data: {
+  firstName?: string;
+  lastName?: string;
+  phone?: string;
+  email?: string;
+  address?: string;
+}) {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/client`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      credentials: "include",
+      body: JSON.stringify(data),
+    });
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+

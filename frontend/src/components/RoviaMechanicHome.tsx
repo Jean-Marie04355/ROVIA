@@ -42,6 +42,7 @@ import {
   LocateFixed
 } from "lucide-react";
 import {
+  fetchCurrentUser,
   fetchNearbyMechanics,
   updateMechanicAvailability,
   updateMechanicLocation,
@@ -70,7 +71,9 @@ export type VerificationStatus =
   | "SUSPENDED";
 
 interface RoviaMechanicHomeProps {
+  mechanicId?: string;
   mechanicName?: string;
+  mechanicProfile?: any;
   initialStatus?: VerificationStatus;
   onLogout: () => void;
 }
@@ -120,18 +123,24 @@ function calculateDistanceKm(lat1: number, lon1: number, lat2: number, lon2: num
 }
 
 export default function RoviaMechanicHome({
+  mechanicId: propMechanicId,
   mechanicName = "Mamadou Koné",
+  mechanicProfile,
   initialStatus = "APPROVED",
   onLogout,
 }: RoviaMechanicHomeProps) {
+  // Statut de validation administrative
+  const [verificationStatus, setVerificationStatus] = useState<VerificationStatus>(initialStatus);
+  const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
+
   // Navigation par onglets professionnels (5 onglets complets)
   const [activeTab, setActiveTab] = useState<"dashboard" | "requests" | "active" | "earnings" | "profile">("dashboard");
 
   // Identité et coordonnées GPS du téléphone du mécanicien
-  const [mechanicId, setMechanicId] = useState<string>("cmwc0uafi0006qeld1dqhzvmt");
+  const [mechanicId, setMechanicId] = useState<string>(propMechanicId || "cmwc0uafi0006qeld1dqhzvmt");
   const [mechanicCoords, setMechanicCoords] = useState<{ lat: number; lng: number }>({
-    lat: 6.3712,
-    lng: 2.4265,
+    lat: mechanicProfile?.currentLatitude || 6.3712,
+    lng: mechanicProfile?.currentLongitude || 2.4265,
   });
   const [gpsStatus, setGpsStatus] = useState<"INITIALIZING" | "ACTIVE" | "DENIED" | "UNAVAILABLE">("INITIALIZING");
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
@@ -139,8 +148,8 @@ export default function RoviaMechanicHome({
   const lastSyncTimeRef = useRef<number>(0);
   const watchIdRef = useRef<number | null>(null);
 
-  // Disponibilité & Service en ligne
-  const [isOnline, setIsOnline] = useState<boolean>(true);
+  // Disponibilité & Service en ligne (uniquement si approuvé)
+  const [isOnline, setIsOnline] = useState<boolean>(initialStatus === "APPROVED");
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
 
   // Demandes en attente reçues en temps réel depuis SQLite
@@ -206,6 +215,7 @@ export default function RoviaMechanicHome({
   // 0. LOCALISATION GPS EN DIRECT DU TÉLÉPHONE DU MÉCANICIEN & SYNCHRO SQLITE
   // ---------------------------------------------------------------------------
   useEffect(() => {
+    if (propMechanicId) return;
     fetchNearbyMechanics().then((mechs) => {
       if (Array.isArray(mechs) && mechs.length > 0) {
         const target =
@@ -222,7 +232,7 @@ export default function RoviaMechanicHome({
         }
       }
     });
-  }, [mechanicName]);
+  }, [propMechanicId, mechanicName]);
 
   const pushPositionToServer = useCallback(
     async (lat: number, lng: number, accuracy?: number, available: boolean = true, force: boolean = false) => {
@@ -267,9 +277,9 @@ export default function RoviaMechanicHome({
     );
   }, [mechanicId, pushPositionToServer]);
 
-  // Suivi continu GPS du téléphone tant que le mécanicien est en ligne
+  // Suivi continu GPS du téléphone tant que le mécanicien est en ligne et agréé
   useEffect(() => {
-    if (!isOnline) {
+    if (!isOnline || verificationStatus !== "APPROVED") {
       if (watchIdRef.current !== null && typeof navigator !== "undefined" && "geolocation" in navigator) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
@@ -555,6 +565,86 @@ export default function RoviaMechanicHome({
     return r.vehicleCategory.toLowerCase().includes(selectedFilterCategory);
   });
 
+  const handleRefreshVerification = async () => {
+    setIsRefreshingStatus(true);
+    const user = await fetchCurrentUser();
+    setIsRefreshingStatus(false);
+    if (user?.mechanicProfile?.verificationStatus) {
+      const nextStatus = user.mechanicProfile.verificationStatus as VerificationStatus;
+      setVerificationStatus(nextStatus);
+      if (nextStatus === "APPROVED") {
+        setIsOnline(true);
+      }
+    }
+  };
+
+  if (verificationStatus !== "APPROVED") {
+    const isRejected = verificationStatus === "REJECTED" || verificationStatus === "SUSPENDED";
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="max-w-md w-full bg-white rounded-3xl border border-slate-200 shadow-xl p-7 space-y-5 text-center">
+          <div
+            className={`w-16 h-16 rounded-2xl mx-auto flex items-center justify-center ${
+              isRejected ? "bg-rose-50 text-rose-600" : "bg-amber-50 text-amber-600"
+            }`}
+          >
+            {isRejected ? <AlertTriangle className="w-8 h-8" /> : <Clock className="w-8 h-8" />}
+          </div>
+
+          <div className="space-y-1.5">
+            <span
+              className={`inline-block text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full border ${
+                isRejected
+                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                  : "bg-amber-50 text-amber-700 border-amber-200"
+              }`}
+            >
+              Statut : {verificationStatus}
+            </span>
+            <h1 className="text-xl font-black text-slate-900 pt-1">
+              {isRejected
+                ? "Dossier non approuvé"
+                : "Dossier en cours de validation"}
+            </h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              Bonjour <strong>{mechanicName}</strong>.{" "}
+              {isRejected
+                ? mechanicProfile?.rejectionReason ||
+                  "Votre dossier nécessite une vérification par l'équipe d'administration ROVIA."
+                : "Vos pièces justificatives ont bien été transmises à l'administrateur ROVIA. Dès validation, vous pourrez activer votre GPS et recevoir les demandes de dépannage à Cotonou."}
+            </p>
+          </div>
+
+          <div className="space-y-2.5 pt-2">
+            <button
+              onClick={handleRefreshVerification}
+              disabled={isRefreshingStatus}
+              className="w-full py-3 bg-[#247BCE] hover:bg-blue-700 text-white text-xs font-black rounded-2xl transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${isRefreshingStatus ? "animate-spin" : ""}`} />
+              <span>Actualiser mon statut de validation</span>
+            </button>
+
+            <button
+              onClick={onLogout}
+              className="w-full py-3 bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-600 text-xs font-bold rounded-2xl transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>Se déconnecter</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const initials = mechanicName
+    .split(" ")
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col font-sans">
       
@@ -567,7 +657,7 @@ export default function RoviaMechanicHome({
           {/* Identité Mécanicien & Statut Agréé */}
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-[#101B2A] text-white font-black text-sm flex items-center justify-center shadow-md border-2 border-slate-800">
-              MK
+              {initials || "MK"}
             </div>
             <div>
               <div className="flex items-center gap-2">
@@ -578,7 +668,7 @@ export default function RoviaMechanicHome({
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 font-medium">
-                Atelier Mobile Cotonou • Diagnostic valise &amp; Dépannage
+                {mechanicProfile?.businessName || "Atelier Mobile Cotonou"} • {mechanicProfile?.interventionZone || "Cotonou, Bénin"}
               </p>
             </div>
           </div>
