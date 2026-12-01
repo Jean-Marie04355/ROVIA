@@ -12,7 +12,8 @@ import {
   updateInterventionStep,
   fetchBreakdownRequests,
   fetchNearbyMechanics,
-  updateClientProfileData
+  updateClientProfileData,
+  fetchPlatformConfig
 } from "@/lib/api";
 import { 
   Navigation, 
@@ -199,6 +200,7 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
   const [dispatchNotice, setDispatchNotice] = useState<string | null>(null);
   const [liveMechanicsRaw, setLiveMechanicsRaw] = useState<any[]>([]);
   const [focusBoundsPoints, setFocusBoundsPoints] = useState<[[number, number], [number, number]] | null>(null);
+  const [liveDiagnosticFees, setLiveDiagnosticFees] = useState<Record<string, number> | null>(null);
 
   // Historique des demandes
   const [pastInterventions, setPastInterventions] = useState<any[]>([]);
@@ -264,6 +266,10 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
 
   // Rafraîchissement en direct des mécaniciens ayant activé leur localisation GPS téléphone
   useEffect(() => {
+    fetchPlatformConfig().then((cfg) => {
+      if (cfg?.diagnosticFees) setLiveDiagnosticFees(cfg.diagnosticFees);
+    });
+
     const loadMechanics = async () => {
       const mechs = await fetchNearbyMechanics();
       if (Array.isArray(mechs)) {
@@ -330,9 +336,12 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
   // Frais de déplacement supprimés : Le déplacement est gratuit / offert !
   const travelFee = 0;
   
-  // Frais de diagnostic selon catégorie d'engin
+  // Frais de diagnostic selon catégorie d'engin (synchronisés avec la grille Admin SQLite)
   const currentCategoryConfig = VEHICLE_CATEGORIES_CONFIG[selectedCategory] || VEHICLE_CATEGORIES_CONFIG.voiture;
-  const diagnosticFee = currentCategoryConfig.diagFee;
+  const diagnosticFee =
+    !currentCategoryConfig.onQuoteOnly && liveDiagnosticFees && liveDiagnosticFees[selectedCategory] !== undefined
+      ? liveDiagnosticFees[selectedCategory]
+      : currentCategoryConfig.diagFee;
 
   // Libellé complet du véhicule construit à partir des détails saisis par le client
   const vehicle = [
@@ -944,7 +953,9 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
                             <span className={`text-[10px] font-black mt-1 px-1.5 py-0.5 rounded-md ${
                               isSelected ? "bg-[#247BCE] text-white" : "bg-slate-100 text-slate-700"
                             }`}>
-                              {cat.onQuoteOnly ? "Devis" : `${cat.diagFee.toLocaleString()} F`}
+                              {cat.onQuoteOnly
+                                ? "Devis"
+                                : `${(liveDiagnosticFees?.[key] ?? cat.diagFee).toLocaleString()} F`}
                             </span>
                           </button>
                         );

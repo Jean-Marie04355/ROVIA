@@ -452,3 +452,18 @@ export async function updateClientProfileData(data: {
   }
 }
 
+export async function fetchPlatformConfig(): Promise<{
+  commissionRate: number;
+  diagnosticFees: Record<string, number>;
+} | null> {
+  try {
+    const base = getApiBase();
+    const res = await fetch(`${base}/api/config`, { cache: "no-store" });
+    if (!res.ok) return null;
+    const json = await res.json();
+    return json.success ? json.data : null;
+  } catch {
+    return null;
+  }
+}
+

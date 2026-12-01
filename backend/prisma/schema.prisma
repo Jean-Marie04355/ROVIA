@@ -325,3 +325,13 @@ model Complaint {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
+
+// -------------------------------------------------------------
+// Configuration globale de la plateforme (Tarifs & Commission)
+// -------------------------------------------------------------
+model PlatformConfig {
+  id             String   @id @default("default")
+  commissionRate Float    @default(15)
+  diagnosticFees String   // JSON des tarifs officiels par catégorie d'engin
+  updatedAt      DateTime @updatedAt
+}

@@ -51,7 +51,8 @@ import {
   fetchBreakdownRequests,
   acceptBreakdownRequest,
   cancelInterventionByMechanic,
-  updateInterventionStep
+  updateInterventionStep,
+  fetchPlatformConfig
 } from "@/lib/api";
 
 // Carte interactive Leaflet sans SSR
@@ -135,6 +136,7 @@ export default function RoviaMechanicHome({
   const [verificationStatus, setVerificationStatus] = useState<VerificationStatus>(initialStatus);
   const [isRefreshingStatus, setIsRefreshingStatus] = useState(false);
   const [showWelcomePresentation, setShowWelcomePresentation] = useState<boolean>(false);
+  const [liveDiagnosticFees, setLiveDiagnosticFees] = useState<Record<string, number>>(DIAGNOSTIC_FEES);
 
   // Navigation par onglets professionnels (5 onglets complets)
   const [activeTab, setActiveTab] = useState<"dashboard" | "requests" | "active" | "earnings" | "profile">("dashboard");
@@ -218,6 +220,11 @@ export default function RoviaMechanicHome({
   // 0. LOCALISATION GPS EN DIRECT DU TÉLÉPHONE DU MÉCANICIEN & SYNCHRO SQLITE
   // ---------------------------------------------------------------------------
   useEffect(() => {
+    fetchPlatformConfig().then((cfg) => {
+      if (cfg?.diagnosticFees) {
+        setLiveDiagnosticFees({ ...DIAGNOSTIC_FEES, ...cfg.diagnosticFees });
+      }
+    });
     if (propMechanicId) return;
     fetchNearbyMechanics().then((mechs) => {
       if (Array.isArray(mechs) && mechs.length > 0) {
@@ -400,7 +407,7 @@ export default function RoviaMechanicHome({
             fee = parseInt(feeMatch[1], 10);
           } else {
             const catKey = vType.toLowerCase();
-            fee = DIAGNOSTIC_FEES[catKey] || 3000;
+            fee = liveDiagnosticFees[catKey] || DIAGNOSTIC_FEES[catKey] || 3000;
           }
 
           const rLat = r.latitude || 6.3685;
