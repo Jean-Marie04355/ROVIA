@@ -19,7 +19,6 @@ import {
   Phone,
   Navigation,
   Star,
-  Lock,
 } from "lucide-react";
 
 type AppView =
@@ -76,7 +75,9 @@ export default function RoviaApp() {
 
   useEffect(() => {
     fetchCurrentUser().then((user) => {
-      if (user) setCurrentUser(user);
+      if (user && (user.role === "CLIENT" || user.role === "MECHANIC")) {
+        setCurrentUser(user);
+      }
     });
 
     if (typeof window !== "undefined") {
@@ -84,7 +85,7 @@ export default function RoviaApp() {
       const loginParam = params.get("login")?.toUpperCase();
       const registerParam = params.get("register")?.toUpperCase();
 
-      if (loginParam === "CLIENT" || loginParam === "MECHANIC" || loginParam === "ADMIN") {
+      if (loginParam === "CLIENT" || loginParam === "MECHANIC") {
         setLoginRole(loginParam);
         setCurrentView("login");
       } else if (registerParam === "CLIENT") {
@@ -95,10 +96,9 @@ export default function RoviaApp() {
     }
   }, []);
 
-  const openSpace = (targetRole: "CLIENT" | "MECHANIC" | "ADMIN") => {
+  const openSpace = (targetRole: "CLIENT" | "MECHANIC") => {
     if (targetRole === "CLIENT") router.push("/client");
-    else if (targetRole === "MECHANIC") router.push("/mechanic");
-    else router.push("/admin");
+    else router.push("/mechanic");
   };
 
   const handleClientRegisterSuccess = (user: AuthenticatedUser) => {
@@ -163,10 +163,10 @@ export default function RoviaApp() {
               </nav>
 
               <div className="flex items-center gap-2.5">
-                {currentUser ? (
+                {currentUser && (currentUser.role === "CLIENT" || currentUser.role === "MECHANIC") ? (
                   <>
                     <button
-                      onClick={() => openSpace(currentUser.role)}
+                      onClick={() => openSpace(currentUser.role === "MECHANIC" ? "MECHANIC" : "CLIENT")}
                       className="px-4 py-2 bg-[#247BCE] hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition cursor-pointer shadow-xs flex items-center gap-1.5"
                     >
                       <span>Mon espace ({currentUser.firstName})</span>
@@ -510,21 +510,14 @@ export default function RoviaApp() {
                   className="hover:text-slate-900 font-semibold transition cursor-pointer flex items-center gap-1"
                 >
                   <User className="w-3.5 h-3.5" />
-                  <span>Client</span>
+                  <span>Espace Client</span>
                 </button>
                 <button
                   onClick={() => openSpace("MECHANIC")}
                   className="hover:text-slate-900 font-semibold transition cursor-pointer flex items-center gap-1"
                 >
                   <Wrench className="w-3.5 h-3.5" />
-                  <span>Mécanicien</span>
-                </button>
-                <button
-                  onClick={() => openSpace("ADMIN")}
-                  className="hover:text-slate-900 font-semibold transition cursor-pointer flex items-center gap-1 text-slate-400"
-                >
-                  <Lock className="w-3 h-3" />
-                  <span>Administration</span>
+                  <span>Espace Mécanicien Pro</span>
                 </button>
               </div>
             </div>

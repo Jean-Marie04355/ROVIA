@@ -137,9 +137,9 @@ export default function LoginScreen({
           </div>
         )}
 
-        {/* Si accès générique sans rôle verrouillé : sélection du rôle */}
+        {/* Si accès générique sans rôle verrouillé : uniquement Client ou Mécanicien (Admin masqué) */}
         {!lockedRole && (
-          <div className="grid grid-cols-3 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl mb-6">
+          <div className="grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl mb-6">
             <button
               type="button"
               onClick={() => {
@@ -170,22 +170,6 @@ export default function LoginScreen({
             >
               <Wrench className="w-3.5 h-3.5" />
               <span>Mécanicien</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab("ADMIN");
-                setErrorMessage(null);
-              }}
-              className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black transition cursor-pointer ${
-                activeTab === "ADMIN"
-                  ? "bg-white text-indigo-600 shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              <Shield className="w-3.5 h-3.5" />
-              <span>Admin</span>
             </button>
           </div>
         )}
