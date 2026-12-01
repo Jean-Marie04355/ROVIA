@@ -622,219 +622,211 @@ export default function RoviaMechanicHome({
     const isRejected = verificationStatus === "REJECTED" || verificationStatus === "SUSPENDED";
     const docsCount = Array.isArray(mechanicProfile?.documents) ? mechanicProfile.documents.length : 2;
     return (
-      <div className="min-h-screen bg-gradient-to-br from-slate-900 via-[#101B2A] to-slate-900 flex flex-col justify-between p-6 text-white">
-        {/* En-tête sobre */}
-        <header className="max-w-3xl mx-auto w-full flex items-center justify-between pt-2">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-[#F28A38] text-white font-black text-xs flex items-center justify-center shadow-md">
-              RO
+      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
+        {/* Barre supérieure sobre alignée avec le tableau de bord */}
+        <header className="bg-white border-b border-slate-200">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#101B2A] text-white font-black text-xs flex items-center justify-center">
+                RO
+              </div>
+              <div>
+                <span className="text-sm font-black text-slate-900 block leading-tight">ROVIA Pro</span>
+                <span className="text-[11px] text-slate-500 font-medium">{mechanicName}</span>
+              </div>
             </div>
-            <div>
-              <span className="text-sm font-black tracking-wide block leading-none">ROVIA PRO</span>
-              <span className="text-[10px] text-slate-400">Espace Partenaire Mécanicien</span>
-            </div>
-          </div>
 
-          <button
-            onClick={onLogout}
-            className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-rose-500/20 text-xs font-bold text-slate-200 hover:text-rose-200 border border-white/10 transition flex items-center gap-1.5 cursor-pointer"
-          >
-            <LogOut className="w-3.5 h-3.5" />
-            <span>Déconnexion</span>
-          </button>
+            <button
+              onClick={onLogout}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Se déconnecter</span>
+            </button>
+          </div>
         </header>
 
-        {/* Carte centrale professionnelle avec sablier animé */}
-        <div className="max-w-xl w-full mx-auto my-auto py-8">
-          <div className="bg-white text-slate-900 rounded-[32px] shadow-2xl border border-slate-200 p-7 sm:p-9 space-y-6">
-            {/* Sablier qui tourne + anneau de progression */}
-            <div className="flex flex-col items-center text-center space-y-4">
+        {/* Contenu principal sur fond clair #F8FAFC */}
+        <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
+          <div className="max-w-lg w-full bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-8 space-y-6">
+            <div className="flex items-start gap-4">
               {isRejected ? (
-                <div className="w-20 h-20 rounded-3xl bg-rose-50 border-2 border-rose-200 text-rose-600 flex items-center justify-center shadow-sm">
-                  <AlertTriangle className="w-9 h-9" />
+                <div className="w-12 h-12 rounded-2xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center flex-shrink-0">
+                  <AlertTriangle className="w-6 h-6" />
                 </div>
               ) : (
-                <div className="relative w-24 h-24 flex items-center justify-center">
-                  <div className="absolute inset-0 rounded-full border-4 border-amber-100 border-t-[#F28A38] border-r-[#247BCE] animate-spin" style={{ animationDuration: "3s" }} />
-                  <div className="w-16 h-16 rounded-full bg-amber-50 border border-amber-200 text-[#F28A38] flex items-center justify-center shadow-inner">
-                    <Hourglass className="w-8 h-8 animate-spin" style={{ animationDuration: "4s" }} />
-                  </div>
+                <div className="w-12 h-12 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center flex-shrink-0">
+                  <Hourglass className="w-6 h-6 animate-spin" style={{ animationDuration: "5s" }} />
                 </div>
               )}
 
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <span
-                  className={`inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider px-3 py-1 rounded-full border ${
+                  className={`inline-block text-[10px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-md border ${
                     isRejected
                       ? "bg-rose-50 text-rose-700 border-rose-200"
                       : "bg-amber-50 text-amber-800 border-amber-200"
                   }`}
                 >
-                  <span className={`w-1.5 h-1.5 rounded-full ${isRejected ? "bg-rose-500" : "bg-amber-500 animate-pulse"}`} />
-                  <span>
-                    {isRejected ? `Statut : ${verificationStatus}` : "Analyse du dossier en cours"}
-                  </span>
+                  {isRejected ? `Statut : ${verificationStatus}` : "Vérification en cours"}
                 </span>
-
-                <h1 className="text-xl sm:text-2xl font-black text-[#101B2A] pt-1">
+                <h1 className="text-lg font-black text-slate-900">
                   {isRejected
-                    ? "Votre dossier nécessite une mise à jour"
-                    : "Validation de votre compte Pro en cours"}
+                    ? "Dossier refusé ou suspendu"
+                    : "Validation de votre dossier professionnel"}
                 </h1>
-                <p className="text-xs sm:text-sm text-slate-600 leading-relaxed max-w-md mx-auto">
-                  Bonjour <strong>{mechanicName}</strong>.{" "}
+                <p className="text-xs text-slate-600 leading-relaxed">
                   {isRejected
                     ? mechanicProfile?.rejectionReason ||
-                      "Votre dossier n'a pas pu être approuvé en l'état. Contactez le support ROVIA pour plus de précisions."
-                    : "Notre équipe vérifie actuellement vos pièces justificatives afin de certifier votre atelier et activer votre accès au réseau ROVIA."}
+                      "Votre dossier n'a pas pu être validé. Contactez l'administration ROVIA."
+                    : "Votre candidature est en cours d'examen par l'administration ROVIA. L'accès au radar GPS et aux demandes s'activera dès approbation."}
                 </p>
               </div>
             </div>
 
-            {/* Étapes de validation */}
             {!isRejected && (
-              <div className="bg-slate-50 rounded-2xl border border-slate-200 p-4 space-y-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-7 h-7 rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0">
-                    <CheckCircle2 className="w-4 h-4" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-xs font-black text-slate-900">1. Candidature &amp; Profil enregistrés</p>
-                    <p className="text-[11px] text-slate-500">
-                      {mechanicProfile?.businessName || "Atelier Pro"} • {mechanicProfile?.interventionZone || "Cotonou"}
-                    </p>
-                  </div>
+              <div className="border-t border-b border-slate-100 py-4 space-y-3 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600 font-medium flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span>Profil &amp; atelier</span>
+                  </span>
+                  <span className="font-bold text-slate-900">
+                    {mechanicProfile?.businessName || "Enregistré"}
+                  </span>
                 </div>
 
-                <div className="flex items-center gap-3">
-                  <div className="w-7 h-7 rounded-full bg-amber-100 text-[#F28A38] flex items-center justify-center flex-shrink-0">
-                    <Hourglass className="w-3.5 h-3.5 animate-spin" style={{ animationDuration: "3.5s" }} />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-xs font-black text-slate-900">2. Contrôle des {docsCount} pièce(s) justificative(s)</p>
-                    <p className="text-[11px] text-amber-700 font-semibold">
-                      En cours d&apos;examen par l&apos;administrateur ROVIA...
-                    </p>
-                  </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-600 font-medium flex items-center gap-2">
+                    <Hourglass className="w-4 h-4 text-amber-600 animate-spin" style={{ animationDuration: "5s" }} />
+                    <span>Contrôle des justificatifs ({docsCount})</span>
+                  </span>
+                  <span className="font-bold text-amber-700">En attente</span>
                 </div>
 
-                <div className="flex items-center gap-3 opacity-60">
-                  <div className="w-7 h-7 rounded-full bg-slate-200 text-slate-500 flex items-center justify-center flex-shrink-0">
-                    <Radio className="w-3.5 h-3.5" />
-                  </div>
-                  <div className="flex-1">
-                    <p className="text-xs font-bold text-slate-700">3. Activation du Radar GPS &amp; missions</p>
-                    <p className="text-[11px] text-slate-500">Débloqué automatiquement dès validation</p>
-                  </div>
+                <div className="flex items-center justify-between text-slate-400">
+                  <span className="font-medium flex items-center gap-2">
+                    <Radio className="w-4 h-4" />
+                    <span>Activation Radar GPS</span>
+                  </span>
+                  <span className="font-semibold">Après validation</span>
                 </div>
               </div>
             )}
 
-            {/* Bouton d'actualisation */}
-            <div className="space-y-2.5 pt-1">
+            <div className="flex flex-col sm:flex-row gap-2.5">
               <button
                 onClick={handleRefreshVerification}
                 disabled={isRefreshingStatus}
-                className="w-full py-3.5 bg-[#101B2A] hover:bg-slate-800 text-white text-xs font-black rounded-2xl transition flex items-center justify-center gap-2 cursor-pointer shadow-md disabled:opacity-60"
+                className="flex-1 py-3 px-4 bg-[#101B2A] hover:bg-slate-800 text-white text-xs font-bold rounded-xl transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
-                <RefreshCw className={`w-4 h-4 ${isRefreshingStatus ? "animate-spin" : ""}`} />
-                <span>{isRefreshingStatus ? "Vérification en cours..." : "Vérifier la validation maintenant"}</span>
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingStatus ? "animate-spin" : ""}`} />
+                <span>{isRefreshingStatus ? "Vérification..." : "Actualiser le statut"}</span>
               </button>
-              <p className="text-[11px] text-slate-400 text-center">
-                Cette page s&apos;actualise automatiquement dès que votre compte est validé.
-              </p>
+              <button
+                onClick={onLogout}
+                className="py-3 px-4 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold rounded-xl transition cursor-pointer"
+              >
+                Fermer
+              </button>
             </div>
           </div>
         </div>
-
-        <footer className="text-center text-[11px] text-slate-500 pb-2">
-          ROVIA Assistance Automobile • Réseau des Mécaniciens Agréés • Cotonou
-        </footer>
       </div>
     );
   }
 
   // =========================================================================
-  // PRÉSENTATION DE BIENVENUE PROFESSIONNELLE (COMPTE VALIDÉ / APPROUVÉ)
+  // PRÉSENTATION DE BIENVENUE SOBRE & PROFESSIONNELLE (COMPTE VALIDÉ)
   // =========================================================================
   if (showWelcomePresentation) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-[#101B2A] via-slate-900 to-[#162942] text-white flex items-center justify-center p-5 sm:p-8">
-        <div className="max-w-3xl w-full bg-white text-slate-900 rounded-[32px] shadow-2xl overflow-hidden border border-slate-200">
-          {/* Bandeau supérieur validé */}
-          <div className="bg-gradient-to-r from-emerald-600 to-[#247BCE] px-6 sm:px-10 py-8 text-white space-y-3">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/20 backdrop-blur-md text-white text-[11px] font-black uppercase tracking-wider border border-white/30">
-              <FileCheck2 className="w-4 h-4" />
-              <span>Compte validé &amp; agréé ROVIA</span>
+      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
+        <header className="bg-white border-b border-slate-200">
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#101B2A] text-white font-black text-xs flex items-center justify-center">
+                RO
+              </div>
+              <div>
+                <span className="text-sm font-black text-slate-900 block leading-tight">ROVIA Pro</span>
+                <span className="text-[11px] text-slate-500 font-medium">{mechanicName}</span>
+              </div>
             </div>
 
-            <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight">
-              Bienvenue dans le réseau ROVIA Pro, {mechanicName} !
-            </h1>
-
-            <p className="text-xs sm:text-sm text-blue-50 max-w-2xl leading-relaxed">
-              Félicitations ! Votre dossier pour{" "}
-              <strong className="text-white">{mechanicProfile?.businessName || "votre atelier"}</strong>{" "}
-              ({mechanicProfile?.interventionZone || "Cotonou, Bénin"}) a été approuvé. Vous êtes désormais habilité à recevoir les demandes de dépannage en temps réel.
-            </p>
+            <button
+              onClick={onLogout}
+              className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 transition flex items-center gap-1.5 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Se déconnecter</span>
+            </button>
           </div>
+        </header>
 
-          {/* 3 Piliers de l'espace Mécanicien Pro */}
-          <div className="p-6 sm:p-10 space-y-6">
-            <div>
-              <h2 className="text-xs font-black uppercase tracking-wider text-slate-400 mb-3">
-                Votre espace de travail en 3 points essentiels
-              </h2>
+        <div className="flex-1 flex items-center justify-center p-4 sm:p-6">
+          <div className="max-w-2xl w-full bg-white rounded-3xl border border-slate-200 shadow-sm p-6 sm:p-9 space-y-6">
+            <div className="space-y-2 border-b border-slate-100 pb-5">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+                <FileCheck2 className="w-3.5 h-3.5" />
+                <span>Compte validé • Partenaire agréé ROVIA</span>
+              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200/80 space-y-2">
-                  <div className="w-9 h-9 rounded-xl bg-[#247BCE] text-white flex items-center justify-center shadow-xs">
-                    <LocateFixed className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-sm font-black text-[#101B2A]">1. GPS téléphone actif</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Autorisez la localisation de votre téléphone pour être visible aux alentours et recevoir les alertes proches de vous.
+              <h1 className="text-2xl font-black text-slate-900 pt-1">
+                Bienvenue sur votre espace partenaire, {mechanicName}
+              </h1>
+              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
+                Votre profil pour{" "}
+                <strong className="text-slate-900">
+                  {mechanicProfile?.businessName || "votre atelier"}
+                </strong>{" "}
+                ({mechanicProfile?.interventionZone || "Cotonou, Bénin"}) est désormais actif. Vous pouvez recevoir des demandes d&apos;intervention en direct.
+              </p>
+            </div>
+
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
+              <div className="p-4 flex items-start gap-3.5 bg-white">
+                <LocateFixed className="w-4 h-4 text-[#247BCE] mt-0.5 flex-shrink-0" />
+                <div>
+                  <h2 className="text-xs font-black text-slate-900">Localisation GPS en direct</h2>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                    Maintenez la géolocalisation de votre téléphone activée lorsque vous êtes en ligne afin d&apos;apparaître auprès des conducteurs à proximité.
                   </p>
                 </div>
+              </div>
 
-                <div className="p-4 rounded-2xl bg-orange-50/70 border border-orange-200/80 space-y-2">
-                  <div className="w-9 h-9 rounded-xl bg-[#F28A38] text-white flex items-center justify-center shadow-xs">
-                    <Navigation className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-sm font-black text-[#101B2A]">2. Intervention exclusive</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Le premier mécanicien qui accepte verrouille la demande. Appelez ou discutez directement avec le client sur place.
+              <div className="p-4 flex items-start gap-3.5 bg-white">
+                <Navigation className="w-4 h-4 text-[#101B2A] mt-0.5 flex-shrink-0" />
+                <div>
+                  <h2 className="text-xs font-black text-slate-900">Prise en charge exclusive</h2>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                    Chaque mission acceptée vous est réservée avec accès immédiat à l&apos;itinéraire GPS, à l&apos;appel et à la messagerie client.
                   </p>
                 </div>
+              </div>
 
-                <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200/80 space-y-2">
-                  <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shadow-xs">
-                    <Wallet className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-sm font-black text-[#101B2A]">3. Diagnostic officiel</h3>
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    Encaissez sur place les frais officiels de diagnostic (1 500 F à 7 000 F selon l&apos;engin) en Espèces ou Mobile Money.
+              <div className="p-4 flex items-start gap-3.5 bg-white">
+                <Wallet className="w-4 h-4 text-emerald-600 mt-0.5 flex-shrink-0" />
+                <div>
+                  <h2 className="text-xs font-black text-slate-900">Tarifs de diagnostic officiels</h2>
+                  <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                    Les frais de diagnostic (1 500 F à 7 000 F selon la catégorie d&apos;engin) sont encaissés directement sur place, sans frais de déplacement.
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <ShieldCheck className="w-6 h-6 text-emerald-600 flex-shrink-0" />
-                <div>
-                  <p className="text-xs font-black text-slate-900">Badge « Mécanicien Agréé ROVIA » activé</p>
-                  <p className="text-[11px] text-slate-500">
-                    Visible sur la carte radar des automobilistes et motards à Cotonou.
-                  </p>
-                </div>
-              </div>
+            <div className="flex items-center justify-between pt-2 gap-4">
+              <span className="text-[11px] text-slate-500 flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <span>Statut : Agréé ROVIA</span>
+              </span>
 
               <button
                 onClick={handleCompleteWelcome}
-                className="w-full sm:w-auto px-6 py-3.5 bg-[#101B2A] hover:bg-slate-800 text-white text-xs font-black rounded-2xl shadow-lg transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap active:scale-95"
+                className="px-6 py-3 bg-[#101B2A] hover:bg-slate-800 text-white text-xs font-black rounded-xl transition flex items-center gap-2 cursor-pointer shadow-xs"
               >
-                <span>Accéder à mon tableau de bord Pro</span>
+                <span>Accéder au tableau de bord</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
