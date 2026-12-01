@@ -29,11 +29,50 @@ type AppView =
   | "mechanic_register"
   | "login";
 
+const HERO_SLIDES = [
+  {
+    src: "/images/mechanic-client.jpg",
+    alt: "Mécanicien agréé ROVIA expliquant le diagnostic à une cliente devant son véhicule",
+    badge: "Intervention en direct • Cotonou",
+    title: "Diagnostic sur place avec le client",
+    subtitle: "Explication claire sur tablette • Appel & Chat intégrés",
+  },
+  {
+    src: "/images/diagnostic-moteur.jpg",
+    alt: "Mécanicien et automobiliste inspectant ensemble le moteur sous le capot",
+    badge: "Inspection moteur • Transparence",
+    title: "Vérification complète sous le capot",
+    subtitle: "Constat réel devant vous • Tarif diagnostic fixe",
+  },
+  {
+    src: "/images/depannage-route.jpg",
+    alt: "Dépannage routier et assistance pneu sur la voie publique",
+    badge: "Assistance route • 24h/24",
+    title: "Dépannage rapide au bord de la route",
+    subtitle: "Dépanneur géolocalisé à proximité • Arrivée express",
+  },
+  {
+    src: "/images/intervention-roue.jpg",
+    alt: "Mécanicien équipé intervenant sur une roue de véhicule",
+    badge: "Outillage professionnel",
+    title: "Intervention équipée sur place",
+    subtitle: "Crevaison, batterie, moteur • Déplacement offert (0 F)",
+  },
+];
+
 export default function RoviaApp() {
   const router = useRouter();
   const [currentView, setCurrentView] = useState<AppView>("portal");
   const [loginRole, setLoginRole] = useState<"CLIENT" | "MECHANIC" | "ADMIN">("CLIENT");
   const [currentUser, setCurrentUser] = useState<AuthenticatedUser | null>(null);
+  const [activeSlide, setActiveSlide] = useState<number>(0);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     fetchCurrentUser().then((user) => {
@@ -248,23 +287,28 @@ export default function RoviaApp() {
                 </div>
               </div>
 
-              {/* Colonne droite : Photographie réelle d'un mécanicien en relation avec un client */}
+              {/* Colonne droite : Carrousel automatique 4 images (défilement toutes les 5 s) */}
               <div className="lg:col-span-5">
                 <div className="relative rounded-[28px] overflow-hidden shadow-2xl border border-slate-200 bg-slate-900 aspect-[4/5] max-h-[480px] w-full">
-                  <img
-                    src="/images/mechanic-client.jpg"
-                    alt="Mécanicien agréé ROVIA expliquant le diagnostic à une cliente devant son véhicule"
-                    className="w-full h-full object-cover object-center"
-                  />
+                  {HERO_SLIDES.map((slide, index) => (
+                    <img
+                      key={slide.src}
+                      src={slide.src}
+                      alt={slide.alt}
+                      className={`absolute inset-0 w-full h-full object-cover object-center transition-all duration-700 ${
+                        index === activeSlide ? "opacity-100 scale-100" : "opacity-0 scale-105 pointer-events-none"
+                      }`}
+                    />
+                  ))}
 
                   {/* Dégradé discret en bas pour la lisibilité */}
                   <div className="absolute inset-0 bg-gradient-to-t from-[#101B2A]/90 via-[#101B2A]/20 to-transparent pointer-events-none" />
 
                   {/* Badge supérieur : Intervention vérifiée */}
-                  <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2">
+                  <div className="absolute top-4 left-4 right-4 flex items-center justify-between gap-2 z-10">
                     <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/95 backdrop-blur-md text-[#101B2A] text-[11px] font-black shadow-md">
                       <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                      <span>Intervention en direct • Cotonou</span>
+                      <span>{HERO_SLIDES[activeSlide].badge}</span>
                     </span>
                     <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-[#101B2A]/85 backdrop-blur-md text-amber-400 text-[11px] font-black shadow-md">
                       <Star className="w-3.5 h-3.5 fill-amber-400" />
@@ -272,34 +316,51 @@ export default function RoviaApp() {
                     </span>
                   </div>
 
-                  {/* Carte d'information discrète en bas de l'image */}
-                  <div className="absolute bottom-4 left-4 right-4 p-4 rounded-2xl bg-white/95 backdrop-blur-md shadow-xl border border-white/60 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <div className="w-8 h-8 rounded-xl bg-[#247BCE] text-white flex items-center justify-center">
+                  {/* Carte d'information discrète + indicateurs de carrousel en bas */}
+                  <div className="absolute bottom-4 left-4 right-4 z-10 space-y-2.5">
+                    <div className="p-4 rounded-2xl bg-white/95 backdrop-blur-md shadow-xl border border-white/60 space-y-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-xl bg-[#247BCE] text-white flex items-center justify-center flex-shrink-0">
                           <ShieldCheck className="w-4 h-4" />
                         </div>
-                        <div>
-                          <span className="text-xs font-black text-[#101B2A] block leading-tight">
-                            Diagnostic sur place avec le client
+                        <div className="min-w-0">
+                          <span className="text-xs font-black text-[#101B2A] block leading-tight truncate">
+                            {HERO_SLIDES[activeSlide].title}
                           </span>
-                          <span className="text-[10px] font-semibold text-slate-500 flex items-center gap-1">
-                            <MapPin className="w-3 h-3 text-[#247BCE]" />
-                            <span>Prise en charge transparente • Appel &amp; Chat</span>
+                          <span className="text-[10px] font-semibold text-slate-500 flex items-center gap-1 truncate">
+                            <MapPin className="w-3 h-3 text-[#247BCE] flex-shrink-0" />
+                            <span className="truncate">{HERO_SLIDES[activeSlide].subtitle}</span>
                           </span>
                         </div>
                       </div>
+
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-200/80 text-[11px]">
+                        <span className="font-bold text-slate-600 flex items-center gap-1">
+                          <Clock className="w-3.5 h-3.5 text-[#247BCE]" />
+                          <span>Arrivée rapide</span>
+                        </span>
+                        <span className="font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
+                          <Phone className="w-3 h-3" />
+                          <span>Déplacement offert (0 F)</span>
+                        </span>
+                      </div>
                     </div>
 
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-200/80 text-[11px]">
-                      <span className="font-bold text-slate-600 flex items-center gap-1">
-                        <Clock className="w-3.5 h-3.5 text-[#247BCE]" />
-                        <span>Arrivée rapide</span>
-                      </span>
-                      <span className="font-black text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
-                        <Phone className="w-3 h-3" />
-                        <span>Déplacement offert (0 F)</span>
-                      </span>
+                    {/* Points indicateurs (4 slides) */}
+                    <div className="flex items-center justify-center gap-1.5">
+                      {HERO_SLIDES.map((slide, index) => (
+                        <button
+                          key={slide.src}
+                          type="button"
+                          onClick={() => setActiveSlide(index)}
+                          aria-label={`Afficher l'image ${index + 1}`}
+                          className={`h-1.5 rounded-full transition-all cursor-pointer ${
+                            index === activeSlide
+                              ? "w-7 bg-white shadow-sm"
+                              : "w-2 bg-white/50 hover:bg-white/80"
+                          }`}
+                        />
+                      ))}
                     </div>
                   </div>
                 </div>
