@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { User, Wrench, Shield, Lock, Phone, ArrowLeft, LogIn, Eye, EyeOff, AlertCircle, RefreshCw } from "lucide-react";
+import { User, Wrench, Shield, Lock, Phone, ArrowLeft, LogIn, Eye, EyeOff, AlertCircle, RefreshCw, UserPlus } from "lucide-react";
 import { AuthenticatedUser, loginUser } from "@/lib/api";
 
 interface LoginScreenProps {
   initialRole?: "CLIENT" | "MECHANIC" | "ADMIN";
+  lockedRole?: "CLIENT" | "MECHANIC" | "ADMIN";
   onBack: () => void;
   onLoginSuccess: (role: "CLIENT" | "MECHANIC" | "ADMIN", user: AuthenticatedUser) => void;
   onGoToRegister: (preferredRole?: "CLIENT" | "MECHANIC") => void;
@@ -13,11 +14,13 @@ interface LoginScreenProps {
 
 export default function LoginScreen({
   initialRole = "CLIENT",
+  lockedRole,
   onBack,
   onLoginSuccess,
   onGoToRegister,
 }: LoginScreenProps) {
-  const [activeTab, setActiveTab] = useState<"CLIENT" | "MECHANIC" | "ADMIN">(initialRole);
+  const effectiveInitial = lockedRole || initialRole;
+  const [activeTab, setActiveTab] = useState<"CLIENT" | "MECHANIC" | "ADMIN">(effectiveInitial);
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -25,9 +28,9 @@ export default function LoginScreen({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
-    setActiveTab(initialRole);
+    setActiveTab(lockedRole || initialRole);
     setErrorMessage(null);
-  }, [initialRole]);
+  }, [initialRole, lockedRole]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,6 +57,24 @@ export default function LoginScreen({
     onLoginSuccess(res.user.role, res.user);
   };
 
+  const spaceTitle =
+    lockedRole === "CLIENT"
+      ? "Espace Client ROVIA"
+      : lockedRole === "MECHANIC"
+      ? "Espace Mécanicien Pro"
+      : lockedRole === "ADMIN"
+      ? "Administration ROVIA"
+      : "Connexion ROVIA";
+
+  const spaceSubtitle =
+    lockedRole === "CLIENT"
+      ? "Connectez-vous ou créez un compte pour demander un dépannage."
+      : lockedRole === "MECHANIC"
+      ? "Connectez-vous à votre atelier ou inscrivez-vous pour intervenir."
+      : lockedRole === "ADMIN"
+      ? "Accès strictement réservé à la supervision ROVIA."
+      : "Authentification sécurisée par téléphone (ou e-mail) et mot de passe.";
+
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-6 max-w-lg mx-auto w-full">
       {/* Top Bar */}
@@ -67,69 +88,107 @@ export default function LoginScreen({
         </button>
 
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-[#101B2A] text-white flex items-center justify-center font-black text-sm shadow-md">
-            RO
+          <div
+            className={`w-11 h-11 rounded-2xl text-white flex items-center justify-center font-black text-sm shadow-md ${
+              activeTab === "CLIENT"
+                ? "bg-[#247BCE]"
+                : activeTab === "MECHANIC"
+                ? "bg-[#F28A38]"
+                : "bg-indigo-600"
+            }`}
+          >
+            {activeTab === "CLIENT" ? (
+              <User className="w-5 h-5" />
+            ) : activeTab === "MECHANIC" ? (
+              <Wrench className="w-5 h-5" />
+            ) : (
+              <Shield className="w-5 h-5" />
+            )}
           </div>
           <div>
-            <h1 className="text-2xl font-black text-slate-900">Connexion ROVIA</h1>
-            <p className="text-xs text-slate-500 font-medium">
-              Authentification sécurisée par téléphone (ou e-mail) et mot de passe.
-            </p>
+            <h1 className="text-2xl font-black text-slate-900">{spaceTitle}</h1>
+            <p className="text-xs text-slate-500 font-medium">{spaceSubtitle}</p>
           </div>
         </div>
       </div>
 
-      {/* Role Selection Tabs & Form */}
+      {/* Mode or Role Selection Tabs & Form */}
       <div className="my-auto py-6">
-        <div className="grid grid-cols-3 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl mb-6">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("CLIENT");
-              setErrorMessage(null);
-            }}
-            className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black transition cursor-pointer ${
-              activeTab === "CLIENT"
-                ? "bg-white text-[#247BCE] shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <User className="w-3.5 h-3.5" />
-            <span>Client</span>
-          </button>
+        {/* Si l'espace est dédié à Client ou Mécanicien : 2 onglets clairs (Connexion / Créer un compte) */}
+        {(lockedRole === "CLIENT" || lockedRole === "MECHANIC") && (
+          <div className="grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl mb-6">
+            <button
+              type="button"
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black bg-white shadow-sm ${
+                lockedRole === "CLIENT" ? "text-[#247BCE]" : "text-[#F28A38]"
+              }`}
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Se connecter</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onGoToRegister(lockedRole)}
+              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black text-slate-600 hover:text-slate-900 transition cursor-pointer"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>{lockedRole === "CLIENT" ? "Créer un compte" : "Devenir partenaire"}</span>
+            </button>
+          </div>
+        )}
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("MECHANIC");
-              setErrorMessage(null);
-            }}
-            className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black transition cursor-pointer ${
-              activeTab === "MECHANIC"
-                ? "bg-white text-[#F28A38] shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Wrench className="w-3.5 h-3.5" />
-            <span>Mécanicien</span>
-          </button>
+        {/* Si accès générique sans rôle verrouillé : sélection du rôle */}
+        {!lockedRole && (
+          <div className="grid grid-cols-3 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl mb-6">
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("CLIENT");
+                setErrorMessage(null);
+              }}
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black transition cursor-pointer ${
+                activeTab === "CLIENT"
+                  ? "bg-white text-[#247BCE] shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <User className="w-3.5 h-3.5" />
+              <span>Client</span>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setActiveTab("ADMIN");
-              setErrorMessage(null);
-            }}
-            className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black transition cursor-pointer ${
-              activeTab === "ADMIN"
-                ? "bg-white text-indigo-600 shadow-sm"
-                : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            <Shield className="w-3.5 h-3.5" />
-            <span>Admin</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("MECHANIC");
+                setErrorMessage(null);
+              }}
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black transition cursor-pointer ${
+                activeTab === "MECHANIC"
+                  ? "bg-white text-[#F28A38] shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span>Mécanicien</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setActiveTab("ADMIN");
+                setErrorMessage(null);
+              }}
+              className={`flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black transition cursor-pointer ${
+                activeTab === "ADMIN"
+                  ? "bg-white text-indigo-600 shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              <Shield className="w-3.5 h-3.5" />
+              <span>Admin</span>
+            </button>
+          </div>
+        )}
 
         {errorMessage && (
           <div className="mb-4 p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 text-xs font-bold flex items-start gap-2">
@@ -200,9 +259,9 @@ export default function LoginScreen({
               {isSubmitting
                 ? "Vérification..."
                 : activeTab === "CLIENT"
-                ? "Se connecter à l'Espace Client"
+                ? "Accéder à l'Espace Client"
                 : activeTab === "MECHANIC"
-                ? "Se connecter à l'Espace Pro"
+                ? "Accéder à l'Espace Pro"
                 : "Accéder à l'Administration"}
             </span>
           </button>
@@ -217,7 +276,7 @@ export default function LoginScreen({
           </p>
         ) : (
           <p className="text-xs text-slate-500 font-medium">
-            Vous n&apos;avez pas encore de compte ?{" "}
+            Nouveau sur ROVIA ?{" "}
             <button
               type="button"
               onClick={() => onGoToRegister(activeTab === "MECHANIC" ? "MECHANIC" : "CLIENT")}

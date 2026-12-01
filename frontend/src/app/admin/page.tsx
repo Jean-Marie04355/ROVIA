@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import AdminDashboard from "@/components/AdminDashboard";
+import LoginScreen from "@/components/LoginScreen";
 import { AuthenticatedUser, fetchCurrentUser, logoutUser } from "@/lib/api";
 
 export default function AdminPage() {
@@ -12,21 +13,20 @@ export default function AdminPage() {
 
   useEffect(() => {
     fetchCurrentUser().then((u) => {
-      if (!u || u.role !== "ADMIN") {
-        router.replace("/?login=ADMIN");
-        return;
+      if (u && u.role === "ADMIN") {
+        setUser(u);
       }
-      setUser(u);
       setCheckingAuth(false);
     });
-  }, [router]);
+  }, []);
 
   const handleLogout = async () => {
     await logoutUser();
+    setUser(null);
     router.push("/");
   };
 
-  if (checkingAuth || !user) {
+  if (checkingAuth) {
     return (
       <main className="min-h-screen bg-[#F8FAFC] flex items-center justify-center">
         <div className="text-center space-y-2">
@@ -35,6 +35,19 @@ export default function AdminPage() {
           </div>
           <p className="text-xs font-bold text-slate-600">Vérification des accès Administrateur...</p>
         </div>
+      </main>
+    );
+  }
+
+  if (!user || user.role !== "ADMIN") {
+    return (
+      <main className="min-h-screen bg-slate-50 flex flex-col justify-center">
+        <LoginScreen
+          lockedRole="ADMIN"
+          onBack={() => router.push("/")}
+          onLoginSuccess={(_role, loggedUser) => setUser(loggedUser)}
+          onGoToRegister={() => {}}
+        />
       </main>
     );
   }

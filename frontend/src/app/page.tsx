@@ -96,14 +96,9 @@ export default function RoviaApp() {
   }, []);
 
   const openSpace = (targetRole: "CLIENT" | "MECHANIC" | "ADMIN") => {
-    if (currentUser && currentUser.role === targetRole) {
-      if (targetRole === "CLIENT") router.push("/client");
-      else if (targetRole === "MECHANIC") router.push("/mechanic");
-      else router.push("/admin");
-      return;
-    }
-    setLoginRole(targetRole);
-    setCurrentView("login");
+    if (targetRole === "CLIENT") router.push("/client");
+    else if (targetRole === "MECHANIC") router.push("/mechanic");
+    else router.push("/admin");
   };
 
   const handleClientRegisterSuccess = (user: AuthenticatedUser) => {
@@ -255,14 +250,14 @@ export default function RoviaApp() {
                   <p className="text-xs text-slate-500">
                     Pas encore inscrit ?{" "}
                     <button
-                      onClick={() => setCurrentView("client_register")}
+                      onClick={() => router.push("/client?mode=register")}
                       className="text-[#247BCE] font-bold hover:underline cursor-pointer"
                     >
                       Inscription client gratuite (30 s)
                     </button>{" "}
                     •{" "}
                     <button
-                      onClick={() => setCurrentView("mechanic_register")}
+                      onClick={() => router.push("/mechanic?mode=register")}
                       className="text-[#F28A38] font-bold hover:underline cursor-pointer"
                     >
                       Rejoindre en tant que mécanicien
@@ -482,7 +477,7 @@ export default function RoviaApp() {
 
               <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
                 <button
-                  onClick={() => setCurrentView("mechanic_register")}
+                  onClick={() => router.push("/mechanic?mode=register")}
                   className="px-6 py-3.5 bg-[#F28A38] hover:bg-[#E07A2A] text-white text-xs font-black rounded-2xl transition flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
                 >
                   <Wrench className="w-4 h-4" />

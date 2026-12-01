@@ -1,16 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { Wrench, Phone, Mail, Lock, FileText, ArrowLeft, Upload, CheckCircle2, ChevronRight, ShieldAlert, Award, MapPin, RefreshCw, AlertCircle } from "lucide-react";
+import { Wrench, Phone, Mail, Lock, FileText, ArrowLeft, Upload, CheckCircle2, ChevronRight, ShieldAlert, Award, MapPin, RefreshCw, AlertCircle, LogIn, UserPlus } from "lucide-react";
 import { AuthenticatedUser, registerMechanic } from "@/lib/api";
 
 interface MechanicRegisterProps {
+  showModeTabs?: boolean;
   onBack: () => void;
   onSuccess: (user: AuthenticatedUser) => void;
   onGoToLogin: () => void;
 }
 
-export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: MechanicRegisterProps) {
+export default function MechanicRegister({ showModeTabs = false, onBack, onSuccess, onGoToLogin }: MechanicRegisterProps) {
   const [step, setStep] = useState<1 | 2>(1);
 
   const [firstName, setFirstName] = useState("");
@@ -146,6 +147,26 @@ export default function MechanicRegister({ onBack, onSuccess, onGoToLogin }: Mec
             Pro
           </span>
         </div>
+
+        {showModeTabs && step === 1 && (
+          <div className="grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl mt-5">
+            <button
+              type="button"
+              onClick={onGoToLogin}
+              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black text-slate-600 hover:text-slate-900 transition cursor-pointer"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>Se connecter</span>
+            </button>
+            <button
+              type="button"
+              className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black bg-white text-[#F28A38] shadow-sm"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>Devenir partenaire</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {errorMessage && (

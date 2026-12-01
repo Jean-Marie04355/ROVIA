@@ -1,16 +1,17 @@
 "use client";
 
 import { useState } from "react";
-import { User, Phone, Mail, Lock, ArrowLeft, CheckCircle2, RefreshCw, AlertCircle } from "lucide-react";
+import { User, Phone, Mail, Lock, ArrowLeft, CheckCircle2, RefreshCw, AlertCircle, LogIn, UserPlus } from "lucide-react";
 import { AuthenticatedUser, registerClient } from "@/lib/api";
 
 interface ClientRegisterProps {
+  showModeTabs?: boolean;
   onBack: () => void;
   onSuccess: (user: AuthenticatedUser) => void;
   onGoToLogin: () => void;
 }
 
-export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: ClientRegisterProps) {
+export default function ClientRegister({ showModeTabs = false, onBack, onSuccess, onGoToLogin }: ClientRegisterProps) {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [countryCode, setCountryCode] = useState("+229");
@@ -70,21 +71,41 @@ export default function ClientRegister({ onBack, onSuccess, onGoToLogin }: Clien
           className="inline-flex items-center gap-1.5 text-xs text-slate-500 hover:text-slate-900 font-bold transition mb-4 cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>Retour</span>
+          <span>Retour à l&apos;accueil</span>
         </button>
 
         <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-blue-50 border border-blue-100 flex items-center justify-center text-[#247BCE] shadow-sm">
+          <div className="w-11 h-11 rounded-2xl bg-[#247BCE] text-white flex items-center justify-center shadow-md">
             <User className="w-6 h-6" />
           </div>
           <div>
-            <h1 className="text-xl font-black text-slate-900">Créer un compte Client</h1>
+            <h1 className="text-xl font-black text-slate-900">Espace Client ROVIA</h1>
             <p className="text-xs text-slate-500 font-medium">
-              Inscription rapide avec votre numéro de téléphone
+              Créez votre compte rapidement avec votre numéro de téléphone
             </p>
           </div>
         </div>
       </div>
+
+      {showModeTabs && (
+        <div className="grid grid-cols-2 gap-1.5 bg-slate-200/80 p-1.5 rounded-2xl mt-5">
+          <button
+            type="button"
+            onClick={onGoToLogin}
+            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black text-slate-600 hover:text-slate-900 transition cursor-pointer"
+          >
+            <LogIn className="w-3.5 h-3.5" />
+            <span>Se connecter</span>
+          </button>
+          <button
+            type="button"
+            className="flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl text-xs font-black bg-white text-[#247BCE] shadow-sm"
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+            <span>Créer un compte</span>
+          </button>
+        </div>
+      )}
 
       {errorMessage && (
         <div className="my-4 p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-rose-700 text-xs font-bold flex items-start gap-2">
