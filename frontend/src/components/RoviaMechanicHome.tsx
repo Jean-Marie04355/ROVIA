@@ -171,6 +171,11 @@ export default function RoviaMechanicHome({
   const [gpsStatus, setGpsStatus] = useState<"INITIALIZING" | "ACTIVE" | "DENIED" | "UNAVAILABLE">("INITIALIZING");
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [lastGpsSync, setLastGpsSync] = useState<string | null>(null);
+  const [gpsFeedback, setGpsFeedback] = useState<string | null>(null);
+  const [routeOptions, setRouteOptions] = useState<
+    Array<{ index: number; distanceKm: number; durationMin: number; summary: string; steps: string[] }>
+  >([]);
+  const [selectedRouteIndex, setSelectedRouteIndex] = useState<number>(0);
   const lastSyncTimeRef = useRef<number>(0);
   const watchIdRef = useRef<number | null>(null);
 
@@ -284,33 +289,64 @@ export default function RoviaMechanicHome({
   );
 
   const activatePhoneGps = useCallback(() => {
-    if (typeof window === "undefined" || !("geolocation" in navigator)) {
+    if (typeof window === "undefined") return;
+
+    if (!window.isSecureContext && window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
+      setGpsStatus("DENIED");
+      setGpsFeedback("Sur iPhone et Android, le GPS nécessite une URL HTTPS. Ouvrez l'application via votre lien HTTPS.");
+      return;
+    }
+
+    if (!("geolocation" in navigator)) {
       setGpsStatus("UNAVAILABLE");
+      setGpsFeedback("La géolocalisation n'est pas supportée par ce navigateur.");
       return;
     }
 
     setGpsStatus("INITIALIZING");
+    setGpsFeedback("Détection de votre position GPS en cours...");
+
+    const onSuccess = (pos: GeolocationPosition) => {
+      setIsOnline(true);
+      setGpsFeedback(null);
+      pushPositionToServer(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, true, true);
+    };
+
+    const onFailure = (err: GeolocationPositionError) => {
+      if (err.code === 1) {
+        setGpsStatus("DENIED");
+        setIsOnline(false);
+        setGpsFeedback(
+          "Localisation bloquée. Sur iPhone : Réglages > Confidentialité > Service de localisation > Safari (Lorsqu'active)."
+        );
+        updateMechanicAvailability(mechanicId, false);
+      } else {
+        setGpsStatus("UNAVAILABLE");
+        setGpsFeedback("Signal GPS indisponible pour le moment. Rapprochez-vous d'une zone dégagée et réessayez.");
+      }
+    };
+
     navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setIsOnline(true);
-        pushPositionToServer(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, true, true);
-      },
+      onSuccess,
       (err) => {
-        if (err.code === 1) {
-          setGpsStatus("DENIED");
-          setIsOnline(false);
-          updateMechanicAvailability(mechanicId, false);
+        if (err.code === 2 || err.code === 3) {
+          navigator.geolocation.getCurrentPosition(
+            onSuccess,
+            onFailure,
+            { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
+          );
         } else {
-          setGpsStatus("UNAVAILABLE");
+          onFailure(err);
         }
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
     );
   }, [mechanicId, pushPositionToServer]);
 
-  // Suivi continu GPS du téléphone tant que le mécanicien est en ligne et agréé
+  // Suivi continu GPS du téléphone tant que le mécanicien est en ligne ou en intervention
   useEffect(() => {
-    if (!isOnline || verificationStatus !== "APPROVED") {
+    const shouldTrack = verificationStatus === "APPROVED" && (isOnline || activeIntervention !== null);
+    if (!shouldTrack) {
       if (watchIdRef.current !== null && typeof navigator !== "undefined" && "geolocation" in navigator) {
         navigator.geolocation.clearWatch(watchIdRef.current);
         watchIdRef.current = null;
@@ -325,12 +361,16 @@ export default function RoviaMechanicHome({
 
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        pushPositionToServer(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, true, true);
+        setGpsFeedback(null);
+        pushPositionToServer(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, isOnline, true);
       },
       (err) => {
         if (err.code === 1) {
           setGpsStatus("DENIED");
           setIsOnline(false);
+          setGpsFeedback(
+            "Autorisation GPS refusée. Activez la localisation pour votre navigateur afin d'apparaître auprès des clients."
+          );
           updateMechanicAvailability(mechanicId, false);
         } else {
           setGpsStatus("UNAVAILABLE");
@@ -341,7 +381,8 @@ export default function RoviaMechanicHome({
 
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
-        pushPositionToServer(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, true, false);
+        setGpsFeedback(null);
+        pushPositionToServer(pos.coords.latitude, pos.coords.longitude, pos.coords.accuracy, isOnline, false);
       },
       (err) => {
         if (err.code === 1) {
@@ -359,7 +400,7 @@ export default function RoviaMechanicHome({
         watchIdRef.current = null;
       }
     };
-  }, [isOnline, mechanicId, pushPositionToServer]);
+  }, [isOnline, verificationStatus, activeIntervention, mechanicId, pushPositionToServer]);
 
   const handleToggleOnline = () => {
     if (isOnline) {
@@ -1316,13 +1357,15 @@ export default function RoviaMechanicHome({
                     ? `📍 GPS Actif${gpsAccuracy ? ` (±${gpsAccuracy}m)` : ""}${lastGpsSync ? ` • ${lastGpsSync}` : ""}`
                     : gpsStatus === "DENIED"
                     ? "⚠️ Localisation requise"
-                    : gpsStatus === "INITIALIZING" && isOnline
+                    : gpsStatus === "INITIALIZING"
                     ? "⏳ Recherche GPS téléphone..."
                     : "Non visible"}
                 </span>
               </div>
               <p className="text-[11px] text-slate-600 mt-0.5">
-                {gpsStatus === "DENIED"
+                {gpsFeedback
+                  ? gpsFeedback
+                  : gpsStatus === "DENIED"
                   ? "Activez la localisation GPS sur votre téléphone/navigateur pour apparaître en ligne auprès des clients aux alentours."
                   : isOnline
                   ? "Votre position GPS téléphone est diffusée en direct : les clients voient si vous êtes aux alentours ou plus loin."
@@ -1750,16 +1793,84 @@ export default function RoviaMechanicHome({
                     </button>
 
                     <a
-                      href={`https://www.google.com/maps/dir/?api=1&destination=${activeIntervention.request.lat},${activeIntervention.request.lng}`}
+                      href={`https://www.google.com/maps/dir/?api=1&origin=${mechanicCoords.lat},${mechanicCoords.lng}&destination=${activeIntervention.request.lat},${activeIntervention.request.lng}&travelmode=driving`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="py-3 px-3 bg-slate-700 hover:bg-slate-600 text-white font-bold text-xs rounded-xl flex items-center justify-center gap-1 transition cursor-pointer"
-                      title="Ouvrir dans Google Maps"
+                      title="Ouvrir l'itinéraire dans Google Maps"
                     >
                       <Compass className="w-4 h-4 text-[#38BDF8]" />
-                      <span>GPS</span>
+                      <span>Maps</span>
                     </a>
                   </div>
+
+                  {/* Itinéraires routiers proposés (type Maps) quand le mécanicien est en route */}
+                  {activeIntervention.step === 1 && (
+                    <div className="p-3.5 bg-white/10 rounded-2xl border border-white/15 space-y-2.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-black text-[#38BDF8] uppercase tracking-wider text-[10px]">
+                          Itinéraires proposés vers le client
+                        </span>
+                        <a
+                          href={`https://maps.apple.com/?saddr=${mechanicCoords.lat},${mechanicCoords.lng}&daddr=${activeIntervention.request.lat},${activeIntervention.request.lng}&dirflg=d`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[10px] font-bold text-slate-300 hover:text-white underline"
+                        >
+                          Apple Plans ↗
+                        </a>
+                      </div>
+
+                      {routeOptions.length > 0 ? (
+                        <>
+                          <div className="space-y-1.5">
+                            {routeOptions.map((opt, idx) => {
+                              const isChosen = idx === selectedRouteIndex;
+                              return (
+                                <button
+                                  key={opt.index}
+                                  type="button"
+                                  onClick={() => setSelectedRouteIndex(idx)}
+                                  className={`w-full text-left p-2.5 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${
+                                    isChosen
+                                      ? "bg-[#247BCE] text-white border-sky-300 shadow"
+                                      : "bg-white/5 text-slate-200 border-white/10 hover:bg-white/10"
+                                  }`}
+                                >
+                                  <div className="min-w-0">
+                                    <span className="font-black block truncate">
+                                      {idx === 0 ? "Itinéraire recommandé" : `Option ${idx + 1}`} • {opt.summary}
+                                    </span>
+                                  </div>
+                                  <span className="font-black text-[11px] flex-shrink-0">
+                                    {opt.durationMin} min ({opt.distanceKm} km)
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          {routeOptions[selectedRouteIndex]?.steps?.length > 0 && (
+                            <div className="pt-1 border-t border-white/10 space-y-1 max-h-28 overflow-y-auto">
+                              <span className="text-[10px] font-bold text-slate-300 block">
+                                Instructions virage par virage :
+                              </span>
+                              {routeOptions[selectedRouteIndex].steps.slice(0, 4).map((st, i) => (
+                                <p key={i} className="text-[11px] text-slate-200 flex items-start gap-1.5">
+                                  <span className="text-[#38BDF8] font-black">{i + 1}.</span>
+                                  <span>{st}</span>
+                                </p>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <p className="text-[11px] text-slate-300">
+                          Calcul des itinéraires routiers en cours sur la carte...
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {/* Bouton d'étape suivante */}
                   <div className="pt-2 space-y-2">
@@ -1798,22 +1909,27 @@ export default function RoviaMechanicHome({
                   </div>
                 </div>
 
-                {/* Carte plein écran avec tracé de l'intervention */}
-                <div className="lg:col-span-7 h-[560px] rounded-3xl overflow-hidden border-2 border-slate-200 shadow-xs relative bg-white">
+                {/* Carte plein écran avec tracé routier de l'intervention */}
+                <div className="lg:col-span-7 h-[420px] sm:h-[560px] rounded-3xl overflow-hidden border-2 border-slate-200 shadow-xs relative bg-white">
                   <RoviaRealMap
                     clientCoords={{ lat: activeIntervention.request.lat, lng: activeIntervention.request.lng }}
                     clientAddress={activeIntervention.request.location}
                     selectedMechanic={{
-                      id: "mech-live",
+                      id: mechanicId || "mech-live",
                       name: mechanicName,
-                      businessName: "Atelier Mobile",
-                      rating: 4.9,
+                      businessName: mechanicProfile?.businessName || "Atelier Mobile",
+                      rating: mechanicProfile?.ratingAverage || 4.9,
                       lat: mechanicCoords.lat,
                       lng: mechanicCoords.lng,
                       distance: activeIntervention.request.distance,
                       eta: activeIntervention.request.eta,
                     }}
                     showRoute={activeIntervention.step === 1}
+                    selectedRouteIndex={selectedRouteIndex}
+                    onRouteCalculated={(routes, idx) => {
+                      setRouteOptions(routes);
+                      setSelectedRouteIndex(idx);
+                    }}
                     height="100%"
                   />
                 </div>

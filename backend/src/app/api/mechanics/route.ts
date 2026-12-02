@@ -71,6 +71,19 @@ export async function PATCH(request: Request) {
       include: { user: true },
     });
 
+    if (currentLatitude !== undefined && currentLongitude !== undefined) {
+      await prisma.intervention.updateMany({
+        where: {
+          mechanicId: mechanic.id,
+          status: "EN_ROUTE",
+        },
+        data: {
+          mechanicLat: Number(currentLatitude),
+          mechanicLng: Number(currentLongitude),
+        },
+      });
+    }
+
     return NextResponse.json({ success: true, data: updated });
   } catch (error) {
     return NextResponse.json(

@@ -56,13 +56,24 @@ import {
   Edit3,
   Save,
   LogOut,
-  Bell
+  Bell,
+  Radio,
+  Map as MapIcon,
+  Eye
 } from "lucide-react";
 
 const RoviaRealMap = dynamic(() => import("@/components/RoviaRealMap"), {
   ssr: false,
   loading: () => <div className="w-full h-full bg-slate-200 animate-pulse" />,
 });
+
+type RouteOptionSummary = {
+  index: number;
+  distanceKm: number;
+  durationMin: number;
+  summary: string;
+  steps: string[];
+};
 
 interface ClientDashboardProps {
   clientName: string;
@@ -164,6 +175,10 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
   
   // Localisation & GPS State
   const [isLocating, setIsLocating] = useState<boolean>(false);
+  const [locationFeedback, setLocationFeedback] = useState<{ text: string; type: "info" | "success" | "error" } | null>(null);
+  const [isMapExpandedMobile, setIsMapExpandedMobile] = useState<boolean>(false);
+  const [isSimulatedDispatch, setIsSimulatedDispatch] = useState<boolean>(false);
+  const [activeRouteSummary, setActiveRouteSummary] = useState<RouteOptionSummary | null>(null);
   
   // Pricing & Terms
   const [travelRateKm] = useState<number>(DEFAULT_TRAVEL_RATE_PER_KM);
@@ -189,6 +204,7 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
   
   // Mécanicien assigné en direct par le système de dispatch (premier à accepter)
   const [assignedMechanic, setAssignedMechanic] = useState({
+    id: "mech-assigned",
     name: "Mamadou Koné",
     businessName: "Atelier Mobile Cotonou",
     rating: 4.9,
@@ -388,39 +404,89 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
     setPickupAddress(`Cotonou, Bénin (${lat.toFixed(4)}°N, ${lngStr})`);
   };
 
-  // Geolocation trigger stabilisé et calibré
+  // Geolocation trigger stabilisé et compatible iPhone Safari / Android Chrome
   const handleGetLocation = () => {
-    if (typeof window !== "undefined" && navigator.geolocation) {
-      setIsLocating(true);
-      navigator.geolocation.getCurrentPosition(
-        async (pos) => {
-          setIsLocating(false);
-          const lat = pos.coords.latitude;
-          const lng = pos.coords.longitude;
-          const accuracy = Math.round(pos.coords.accuracy || 15);
+    if (typeof window === "undefined") return;
 
-          // Si les coordonnées sont bien dans la zone Cotonou / Bénin
-          const isBenin = lat >= 6.1 && lat <= 6.6 && lng >= 2.0 && lng <= 2.7;
-          if (isBenin) {
-            handleUpdateLocation(lat, lng, accuracy);
-          } else {
-            // Hors Bénin ou IP imprécise : calibration sur le point de référence central Cotonou (Dantokpa)
-            handleUpdateLocation(6.3685, 2.4332, 15, "Grand Marché Dantokpa, Cotonou, Bénin");
-          }
-        },
-        (err) => {
-          setIsLocating(false);
-          console.warn("GPS error fallback:", err);
-          handleUpdateLocation(6.3685, 2.4332, 25, "Grand Marché Dantokpa, Cotonou, Bénin");
-        },
-        { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 }
-      );
+    if (!window.isSecureContext && window.location.hostname !== "localhost" && window.location.hostname !== "127.0.0.1") {
+      setLocationFeedback({
+        type: "error",
+        text: "Sur iPhone et Android, le GPS exige HTTPS. Ouvrez le lien sécurisé HTTPS ou choisissez votre quartier dans la liste.",
+      });
+      return;
     }
+
+    if (!("geolocation" in navigator)) {
+      setLocationFeedback({
+        type: "error",
+        text: "La géolocalisation n'est pas disponible sur cet appareil. Sélectionnez un repère Cotonou ci-dessous.",
+      });
+      return;
+    }
+
+    setIsLocating(true);
+    setLocationFeedback({
+      type: "info",
+      text: "Recherche de votre position GPS...",
+    });
+
+    const applyGpsSuccess = (pos: GeolocationPosition) => {
+      setIsLocating(false);
+      const lat = pos.coords.latitude;
+      const lng = pos.coords.longitude;
+      const accuracy = Math.round(pos.coords.accuracy || 15);
+      const isBenin = lat >= 6.1 && lat <= 12.5 && lng >= 0.7 && lng <= 3.9;
+      if (isBenin) {
+        handleUpdateLocation(lat, lng, accuracy);
+        setLocationFeedback({
+          type: "success",
+          text: `Position GPS détectée (±${accuracy} m).`,
+        });
+      } else {
+        handleUpdateLocation(lat, lng, accuracy);
+        setLocationFeedback({
+          type: "info",
+          text: `Position détectée (${lat.toFixed(4)}, ${lng.toFixed(4)}). Vous pouvez ajuster sur un quartier de Cotonou si besoin.`,
+        });
+      }
+    };
+
+    const handleGpsFailure = (err: GeolocationPositionError) => {
+      setIsLocating(false);
+      if (err.code === 1) {
+        setLocationFeedback({
+          type: "error",
+          text: "Autorisation GPS refusée. Sur iPhone : Réglages > Confidentialité > Service de localisation > Safari (Lorsqu'active). Sinon choisissez votre quartier.",
+        });
+      } else {
+        setLocationFeedback({
+          type: "error",
+          text: "Signal GPS faible en intérieur. Vous pouvez toucher la carte ou choisir un quartier Cotonou ci-dessous.",
+        });
+      }
+    };
+
+    navigator.geolocation.getCurrentPosition(
+      applyGpsSuccess,
+      (err) => {
+        if (err.code === 2 || err.code === 3) {
+          // Deuxième tentative moins stricte pour iPhone Safari / intérieur
+          navigator.geolocation.getCurrentPosition(
+            applyGpsSuccess,
+            handleGpsFailure,
+            { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+          );
+        } else {
+          handleGpsFailure(err);
+        }
+      },
+      { enableHighAccuracy: true, timeout: 8000, maximumAge: 15000 }
+    );
   };
 
-  // Moving mechanic simulation when EN_ROUTE
+  // Simulation uniquement si le bouton de démo rapide a été cliqué
   useEffect(() => {
-    if (stage === "EN_ROUTE") {
+    if (stage === "EN_ROUTE" && isSimulatedDispatch) {
       const timer = setInterval(() => {
         setDistanceKm((prev) => {
           if (prev <= 0.4) {
@@ -435,7 +501,7 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
 
       return () => clearInterval(timer);
     }
-  }, [stage]);
+  }, [stage, isSimulatedDispatch]);
 
   // Launch Breakdown Request (Enregistrement en base SQLite & Diffusion aux mécaniciens)
   const handleLaunchRequest = async () => {
@@ -450,6 +516,7 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
       return;
     }
 
+    setIsSimulatedDispatch(false);
     setStage("SEARCHING");
     setDispatchNotice("Diffusion de votre appel à tous les dépanneurs disponibles dans votre secteur...");
 
@@ -471,10 +538,10 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
     }
   };
 
-  // Synchronisation en direct avec la base SQLite : écoute de l'acceptation / rejet par un dépanneur
+  // Synchronisation en direct avec la base SQLite : suivi temps réel du mécanicien assigné
   useEffect(() => {
-    if (stage !== "SEARCHING" && stage !== "EN_ROUTE") return;
-    if (!currentRequestId) return;
+    if (stage !== "SEARCHING" && stage !== "EN_ROUTE" && stage !== "DIAGNOSING") return;
+    if (!currentRequestId || isSimulatedDispatch) return;
 
     const interval = setInterval(async () => {
       try {
@@ -483,30 +550,50 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
         if (items.length > 0) {
           const req = items.find((r: any) => r.id === currentRequestId);
           if (req) {
-            // Un mécanicien vient d'accepter la demande (verrouillée pour lui) !
             if (req.status === "ACCEPTED" && req.intervention) {
               const mech = req.intervention.mechanic;
               const mechUser = mech?.user;
-              const fullName = mechUser ? `${mechUser.firstName} ${mechUser.lastName}` : (mech?.businessName || "Mamadou Koné");
-              
+              const fullName = mechUser
+                ? `${mechUser.firstName} ${mechUser.lastName}`.trim()
+                : mech?.businessName || "Mamadou Koné";
+              const liveLat = Number(
+                mech?.currentLatitude ?? req.intervention.mechanicLat ?? exactCoords.lat + 0.007
+              );
+              const liveLng = Number(
+                mech?.currentLongitude ?? req.intervention.mechanicLng ?? exactCoords.lng + 0.005
+              );
+
               setAssignedMechanic({
+                id: mech?.id || req.intervention.mechanicId || "mech-assigned",
                 name: fullName,
                 businessName: mech?.businessName || "Atelier Mobile Agréé",
                 rating: mech?.ratingAverage || 4.9,
                 phone: mechUser?.phone || "+22997123456",
                 avatar: fullName.slice(0, 2).toUpperCase(),
-                lat: mech?.currentLatitude || req.intervention.mechanicLat || exactCoords.lat + 0.007,
-                lng: mech?.currentLongitude || req.intervention.mechanicLng || exactCoords.lng + 0.005,
+                lat: liveLat,
+                lng: liveLng,
               });
 
+              const liveDist = calculateDistanceKm(exactCoords.lat, exactCoords.lng, liveLat, liveLng);
+              setDistanceKm(liveDist);
+              setEtaMinutes(Math.max(1, Math.round(liveDist * 2.2)));
               setCurrentInterventionId(req.intervention.id);
-              if (stage === "SEARCHING") {
+
+              const intStatus = req.intervention.status;
+              if (intStatus === "FINISHED") {
+                setStage("COMPLETED");
+              } else if (intStatus === "ARRIVED" || intStatus === "DIAGNOSING" || intStatus === "REPAIRING") {
+                if (stage === "SEARCHING" || stage === "EN_ROUTE") {
+                  setStage("DIAGNOSING");
+                  setDispatchNotice(`${fullName} est arrivé sur place et démarre le diagnostic.`);
+                }
+              } else if (stage === "SEARCHING") {
                 setStage("EN_ROUTE");
-                setEtaMinutes(req.intervention.estimatedMinutes || 5);
-                setDispatchNotice(`Demande acceptée par ${fullName} !`);
+                setDispatchNotice(`Demande acceptée par ${fullName} ! Suivez son trajet en direct sur la carte.`);
               }
+            } else if (req.status === "COMPLETED") {
+              setStage("COMPLETED");
             } else if (req.status === "SEARCHING" && stage === "EN_ROUTE") {
-              // Le mécanicien s'est désisté / a rejeté la mission !
               setStage("SEARCHING");
               setCurrentInterventionId(null);
               setDispatchNotice("⚠️ Le dépanneur précédent s'est désisté. Re-diffusion automatique aux autres dépanneurs disponibles...");
@@ -519,10 +606,11 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
     }, 2000);
 
     return () => clearInterval(interval);
-  }, [stage, currentRequestId, exactCoords]);
+  }, [stage, currentRequestId, exactCoords, isSimulatedDispatch]);
 
   // Raccourci de test : simuler l'acceptation immédiate par Mamadou Koné
   const handleSimulateAcceptance = async () => {
+    setIsSimulatedDispatch(true);
     if (currentRequestId) {
       try {
         const res = await fetch(`${window.location.origin}/api/interventions`, {
@@ -602,7 +690,7 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
           selectedMechanic={
             stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION"
               ? {
-                  id: "mech-assigned",
+                  id: assignedMechanic.id || "mech-assigned",
                   name: assignedMechanic.name,
                   businessName: assignedMechanic.businessName,
                   rating: assignedMechanic.rating,
@@ -613,9 +701,51 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
                 }
               : null
           }
+          searchingRadar={stage === "SEARCHING"}
           showRoute={stage === "EN_ROUTE" || stage === "DIAGNOSING" || stage === "QUOTATION"}
+          onRouteCalculated={(routes, idx) => {
+            const active = routes[idx] || routes[0];
+            if (active) {
+              setActiveRouteSummary(active);
+              if (stage === "EN_ROUTE" && !isSimulatedDispatch) {
+                setDistanceKm(active.distanceKm);
+                setEtaMinutes(active.durationMin);
+              }
+            }
+          }}
           height="100%"
         />
+      </div>
+
+      {/* Mobile Floating Top Bar when Map is expanded OR searching/en_route */}
+      <div className="md:hidden fixed top-3 inset-x-3 z-20 flex items-center justify-between gap-2 pointer-events-none">
+        <button
+          type="button"
+          onClick={() => setIsMapExpandedMobile((prev) => !prev)}
+          className="pointer-events-auto px-3.5 py-2 rounded-full bg-[#0F172A]/95 text-white text-xs font-black shadow-xl border border-white/20 flex items-center gap-2 cursor-pointer active:scale-95"
+        >
+          {stage === "SEARCHING" ? (
+            <Radio className="w-3.5 h-3.5 text-sky-400 animate-pulse" />
+          ) : (
+            <MapIcon className="w-3.5 h-3.5 text-sky-400" />
+          )}
+          <span>
+            {isMapExpandedMobile
+              ? "Afficher le panneau"
+              : stage === "SEARCHING"
+              ? "Voir carte (Recherche...)"
+              : stage === "EN_ROUTE"
+              ? "Suivre sur la carte"
+              : "Voir la carte"}
+          </span>
+        </button>
+
+        {stage === "SEARCHING" && (
+          <div className="pointer-events-auto px-3 py-1.5 rounded-full bg-[#247BCE] text-white text-[11px] font-black shadow-lg flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-white animate-ping" />
+            <span>Recherche...</span>
+          </div>
+        )}
       </div>
 
       {/* Floating Status Pill over Map (Top Center on Desktop) */}
@@ -637,13 +767,38 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
       {/* ===================================================================== */}
       {/* 2. LE PANNEAU UNIQUE DE CONTRÔLE (EXPÉRIENCE UBER / BOLT / YANGO)     */}
       {/* ===================================================================== */}
-      <aside className="absolute md:top-3 md:bottom-3 md:left-4 bottom-0 inset-x-0 md:inset-x-auto z-30 w-full md:w-[460px] lg:w-[480px] max-h-[88vh] md:max-h-[calc(100vh-1.5rem)] bg-white/98 backdrop-blur-2xl rounded-t-[32px] md:rounded-3xl shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden pointer-events-auto transition-all duration-300">
+      <aside
+        className={`absolute md:top-3 md:bottom-3 md:left-4 bottom-0 inset-x-0 md:inset-x-auto z-30 w-full md:w-[460px] lg:w-[480px] ${
+          isMapExpandedMobile ? "max-h-[145px] md:max-h-[calc(100vh-1.5rem)]" : "max-h-[82vh] md:max-h-[calc(100vh-1.5rem)]"
+        } bg-white/98 backdrop-blur-2xl rounded-t-[32px] md:rounded-3xl shadow-2xl border border-slate-200/90 flex flex-col overflow-hidden pointer-events-auto transition-all duration-300`}
+      >
         
-        {/* Mobile handle indicator */}
-        <div className="md:hidden w-12 h-1.5 bg-slate-300 rounded-full mx-auto my-2" />
+        {/* Mobile handle indicator & quick map toggle */}
+        <div
+          onClick={() => setIsMapExpandedMobile((prev) => !prev)}
+          className="md:hidden px-5 pt-2 pb-1 flex items-center justify-between cursor-pointer select-none"
+        >
+          <span className="text-[10px] font-black text-[#247BCE] flex items-center gap-1">
+            {stage === "SEARCHING" ? (
+              <>
+                <Radio className="w-3 h-3 animate-pulse" />
+                <span>Recherche en cours</span>
+              </>
+            ) : (
+              <>
+                <MapIcon className="w-3 h-3" />
+                <span>Carte GPS</span>
+              </>
+            )}
+          </span>
+          <div className="w-10 h-1.5 bg-slate-300 rounded-full" />
+          <span className="text-[10px] font-black text-slate-500">
+            {isMapExpandedMobile ? "Ouvrir ↑" : "Réduire ↓"}
+          </span>
+        </div>
 
         {/* En-tête Unifié avec Logo & Onglets de navigation */}
-        <div className="px-5 pt-3.5 pb-2.5 border-b border-slate-100 bg-white/80">
+        <div className="px-5 pt-2.5 md:pt-3.5 pb-2.5 border-b border-slate-100 bg-white/80">
           <div className="flex items-center justify-between mb-2.5">
             <div className="flex items-center gap-2">
               <div className="w-8 h-8 rounded-xl bg-[#101B2A] text-white flex items-center justify-center font-black text-xs shadow-md">
@@ -680,8 +835,45 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
             </div>
           </div>
 
+          {/* Résumé compact visible sur mobile quand la carte est agrandie */}
+          {isMapExpandedMobile && (
+            <div className="md:hidden mt-1 mb-1.5 p-2.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2 text-xs">
+              {stage === "SEARCHING" ? (
+                <div className="flex items-center gap-2 min-w-0">
+                  <Radio className="w-4 h-4 text-[#247BCE] animate-pulse flex-shrink-0" />
+                  <span className="font-black text-slate-900 truncate">Recherche de mécanicien en cours...</span>
+                </div>
+              ) : stage === "EN_ROUTE" ? (
+                <div className="flex items-center justify-between gap-2 w-full">
+                  <div className="min-w-0">
+                    <span className="font-black text-slate-900 block truncate">{assignedMechanic.name}</span>
+                    <span className="text-[11px] font-bold text-[#247BCE]">
+                      En route • {distanceKm} km ({etaMinutes} min)
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCommModalTab("call");
+                      setIsCommModalOpen(true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-xl bg-emerald-500 text-white text-[11px] font-black flex items-center gap-1 flex-shrink-0 cursor-pointer"
+                  >
+                    <Phone className="w-3 h-3" />
+                    <span>Appeler</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 min-w-0">
+                  <MapPin className="w-4 h-4 text-[#247BCE] flex-shrink-0" />
+                  <span className="font-bold text-slate-800 truncate">{pickupAddress}</span>
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Onglets : Dépannage en direct | Historique | Garage | Profil */}
-          <div className="flex p-1 bg-slate-100/90 rounded-2xl gap-1">
+          <div className={`${isMapExpandedMobile ? "hidden md:flex" : "flex"} p-1 bg-slate-100/90 rounded-2xl gap-1`}>
             <button
               onClick={() => setActiveTab("request")}
               className={`flex-1 py-1.5 rounded-xl text-xs font-black transition cursor-pointer flex items-center justify-center gap-1 ${
@@ -816,16 +1008,41 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
                 </div>
 
                 <button
+                  type="button"
                   onClick={handleGetLocation}
                   disabled={isLocating}
-                  title="Recaler sur ma position GPS"
-                  className={`p-2 rounded-xl text-[#247BCE] shadow-sm border border-slate-200/80 transition cursor-pointer active:scale-95 ${
-                    isLocating ? "bg-blue-100 animate-spin" : "bg-white hover:bg-slate-50"
+                  title="Activer ma localisation GPS"
+                  className={`px-2.5 py-2 rounded-xl text-[11px] font-black shadow-sm border transition cursor-pointer active:scale-95 flex items-center gap-1 flex-shrink-0 ${
+                    isLocating
+                      ? "bg-blue-100 text-[#247BCE] border-blue-200"
+                      : "bg-[#247BCE] hover:bg-blue-700 text-white border-[#247BCE]"
                   }`}
                 >
-                  <LocateFixed className="w-4 h-4" />
+                  <LocateFixed className={`w-3.5 h-3.5 ${isLocating ? "animate-spin" : ""}`} />
+                  <span>{isLocating ? "GPS..." : "Localiser"}</span>
                 </button>
               </div>
+
+              {locationFeedback && (
+                <div
+                  className={`px-3 py-2 rounded-xl text-[11px] font-bold border flex items-center justify-between gap-2 ${
+                    locationFeedback.type === "error"
+                      ? "bg-rose-50 text-rose-700 border-rose-200"
+                      : locationFeedback.type === "success"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                      : "bg-blue-50 text-[#247BCE] border-blue-200"
+                  }`}
+                >
+                  <span>{locationFeedback.text}</span>
+                  <button
+                    type="button"
+                    onClick={() => setLocationFeedback(null)}
+                    className="text-current opacity-60 hover:opacity-100 cursor-pointer flex-shrink-0"
+                  >
+                    ✕
+                  </button>
+                </div>
+              )}
 
               {/* Repères Cotonou & Sélection rapide 1-clic */}
               <div className="pt-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -1211,6 +1428,17 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
                     </div>
                   )}
 
+                  {/* Lien direct pour afficher la carte avec l'icône de recherche en cours */}
+                  <button
+                    type="button"
+                    onClick={() => setIsMapExpandedMobile(true)}
+                    className="md:hidden w-full max-w-xs mx-auto py-2.5 px-4 bg-[#0F172A] hover:bg-slate-800 text-white text-xs font-black rounded-2xl shadow-md flex items-center justify-center gap-2 cursor-pointer active:scale-95 transition"
+                  >
+                    <Radio className="w-4 h-4 text-sky-400 animate-pulse" />
+                    <span>Voir la carte (recherche en cours)</span>
+                    <Eye className="w-3.5 h-3.5 text-slate-300" />
+                  </button>
+
                   <div className="p-3.5 bg-slate-50 rounded-2xl text-xs space-y-1.5 border border-slate-200 max-w-xs mx-auto text-left">
                     <div className="flex justify-between text-slate-600">
                       <span>Véhicule :</span>
@@ -1305,13 +1533,29 @@ export default function ClientDashboard({ clientName, currentUser, onLogout }: C
                   </div>
 
                   <div className="p-3 bg-white rounded-2xl border border-slate-200 text-xs space-y-2">
-                    <div className="flex justify-between font-bold text-slate-700">
-                      <span>Déplacement en cours :</span>
+                    <div className="flex items-center justify-between font-bold text-slate-700">
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                        <span>Mécanicien assigné en route :</span>
+                      </span>
                       <span className="text-[#247BCE] font-black">{distanceKm} km restants</span>
                     </div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                       <div className="h-full bg-[#247BCE] rounded-full transition-all duration-1000" style={{ width: `${Math.max(15, 100 - distanceKm * 10)}%` }} />
                     </div>
+                    {activeRouteSummary && (
+                      <p className="text-[11px] font-semibold text-slate-500">
+                        Itinéraire : {activeRouteSummary.summary} ({activeRouteSummary.durationMin} min • {activeRouteSummary.distanceKm} km)
+                      </p>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setIsMapExpandedMobile(true)}
+                      className="md:hidden w-full py-2 px-3 bg-blue-50 hover:bg-blue-100 text-[#247BCE] border border-blue-200 rounded-xl text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <MapIcon className="w-3.5 h-3.5" />
+                      <span>Suivre son déplacement sur la carte</span>
+                    </button>
                   </div>
 
                   <button
