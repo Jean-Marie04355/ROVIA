@@ -196,7 +196,7 @@ export default function LoginScreen({
                 onChange={(e) => setIdentifier(e.target.value)}
                 placeholder={
                   activeTab === "ADMIN"
-                    ? "admin@rovia.bj ou +229 90 00 00 01"
+                    ? "E-mail ou téléphone administrateur"
                     : "Ex: +229 97 12 34 56 ou 97123456"
                 }
                 className="w-full pl-10 pr-3 py-3.5 bg-white border border-slate-200 rounded-2xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:border-[#247BCE] shadow-sm font-semibold"

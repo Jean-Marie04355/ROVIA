@@ -3,9 +3,10 @@ import { NextResponse } from "next/server";
 
 const SESSION_COOKIE_NAME = "rovia_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 jours
+const EPHEMERAL_DEV_SECRET = crypto.randomBytes(32).toString("hex");
 
 function getSessionSecret(): string {
-  return process.env.ROVIA_SESSION_SECRET || "rovia-benin-cotonou-session-secret-2026";
+  return process.env.ROVIA_SESSION_SECRET || EPHEMERAL_DEV_SECRET;
 }
 
 export function normalizePhone(raw: string): string {

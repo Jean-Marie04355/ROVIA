@@ -12,15 +12,24 @@ out/
 build
 dist
 
-# Production
-.env.production
-.env.local
+# Production & Env secrets
+.env
+.env.*
+!.env.example
+!.env.local.example
 
-# SQLite Database
+# SQLite Database & Local Uploads
 *.db
 *.db-journal
 *.sqlite
 *.sqlite3
+uploads/
+backend/uploads/
+
+# TypeScript build cache & scratch scripts
+*.tsbuildinfo
+backend/scratch_*.js
+backend/scratch_*.mjs
 
 # Misc
 .DS_Store
